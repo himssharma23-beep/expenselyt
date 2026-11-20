@@ -8148,7 +8148,8 @@ router.post('/trips/:id/expenses', async (req, res) => {
       card_id,
       card_discount_pct,
     } = req.body;
-    if (!expense_type || !details) return res.status(400).json({ error: 'Expense type and detail are required' });
+    const isSettlement = String(split_mode || '').trim().toLowerCase() === 'settlement';
+    if (!isSettlement && (!expense_type || !details)) return res.status(400).json({ error: 'Expense type and detail are required' });
     const id = await Promise.resolve(getCoreDb().addTripExpense(req.session.userId, req.params.id, {
       expense_type,
       details,

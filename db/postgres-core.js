@@ -4990,8 +4990,16 @@ function mapTripExpenseRow(row) {
 }
 
 function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR') {
-  const details = normalizeText(data.details || data.item_name, 'Expense detail', 160);
-  const expenseType = normalizeTripExpenseType(data.expense_type);
+  const splitMode = normalizeTripSplitModeValue(data.split_mode);
+  const isSettlement = splitMode === 'settlement';
+  const detailInput = data.details || data.item_name;
+  const details = normalizeText(
+    isSettlement ? String(detailInput || '').trim() || 'Settlement' : detailInput,
+    'Expense detail', 160
+  );
+  const expenseType = normalizeTripExpenseType(
+    isSettlement ? String(data.expense_type || '').trim() || 'Settlement' : data.expense_type
+  );
   const expenseDate = normalizeDateValue(data.expense_date || new Date().toISOString().slice(0, 10), 'Expense date');
   const defaultCurrencyCode = normalizeCoreCurrencyCode(userCurrencyCode || 'INR');
   const originalCurrencyCode = normalizeCoreCurrencyCode(data.original_currency_code || defaultCurrencyCode);
@@ -5025,7 +5033,6 @@ function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR') {
   }
   const paidByKey = normalizeTripMemberKeyValue(data.paid_by_key || 'self') || 'self';
   const paidByName = normalizeText(data.paid_by_name || 'You', 'Paid by', 80);
-  const splitMode = normalizeTripSplitModeValue(data.split_mode || 'equal');
   const bankAccountId = normalizeBankAccountId(data.bank_account_id);
   const cardId = normalizeCardId(data.card_id);
   const cardDiscountPct = data.card_discount_pct === undefined || data.card_discount_pct === null || data.card_discount_pct === ''

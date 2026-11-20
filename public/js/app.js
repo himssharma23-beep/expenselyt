@@ -6183,6 +6183,14 @@ function tripRefreshSelectionChips() {
 
 function tripExpenseSetEntryKind(kind) {
   _tripExpIsSettlement = kind === 'settlement';
+  const saveButton = document.getElementById('tripExpenseSave');
+  if (saveButton) saveButton.textContent = _tripExpIsSettlement ? 'Save payment' : 'Save expense';
+  const expenseTypeRow = document.getElementById('tripExpenseTypeRow');
+  if (expenseTypeRow) expenseTypeRow.style.display = _tripExpIsSettlement ? 'none' : '';
+  const expenseDetailsRow = document.getElementById('tripExpenseDetailsRow');
+  if (expenseDetailsRow) expenseDetailsRow.style.display = _tripExpIsSettlement ? 'none' : '';
+  const settlementDetailsRow = document.getElementById('tripSettlementDetailsRow');
+  if (settlementDetailsRow) settlementDetailsRow.style.display = _tripExpIsSettlement ? '' : 'none';
   const entryButtons = document.querySelectorAll('.trip-entry-kind-chip');
   entryButtons.forEach((button) => {
     const buttonKind = button.getAttribute('data-entry-kind');
@@ -6204,7 +6212,7 @@ function tripExpenseSetEntryKind(kind) {
   if (payeeHint) payeeHint.style.display = _tripExpIsSettlement ? '' : 'none';
   if (_tripExpIsSettlement) {
     if (_tripExpSel.has(_tripExpPaidBy)) _tripExpSel.delete(_tripExpPaidBy);
-    if (_tripExpSel.size > 1) _tripExpSel = new Set([...[..._tripExpSel][0]]);
+    if (_tripExpSel.size > 1) _tripExpSel = new Set([[..._tripExpSel][0]]);
   }
   tripRefreshSelectionChips();
   tripExpenseToggleLedgerFields();
@@ -8616,15 +8624,18 @@ async function showTripExpenseModal(expenseId = null) {
   openModal(expense ? 'Edit Trip Expense' : 'Add Trip Expense', `
     ${renderExpenseVoiceCard('trip')}
     <div class="fg">
-      <label class="fl">Expense Type *
+      <label class="fl" id="tripExpenseTypeRow">Expense Type *
         <input class="fi" id="tripExpenseType" list="tripExpenseTypeList" placeholder="Travel, Stay, Food..." value="${escHtml(expense?.expense_type || '')}">
         <datalist id="tripExpenseTypeList">${tripExpenseTypeDatalist(expense?.expense_type || '')}</datalist>
       </label>
       <label class="fl">Expense Date *
         <input class="fi" type="date" id="tripExpenseDate" value="${normalizeInputDate(expense?.expense_date) || todayStr()}">
       </label>
-      <label class="fl full">Details *
+      <label class="fl full" id="tripExpenseDetailsRow">Details *
         <input class="fi" id="tripExpenseDetails" placeholder="Hotel advance, petrol, dinner..." value="${escHtml(expense?.details || '')}">
+      </label>
+      <label class="fl full" id="tripSettlementDetailsRow" style="display:none">Details
+        <input class="fi" value="Settlement" readonly>
       </label>
       <label class="fl">Quantity
         <input class="fi" id="tripExpenseQty" type="number" min="0" step="0.01" value="${normalizedQuantity}" oninput="tripExpenseAutoTotal()">
@@ -8683,6 +8694,7 @@ async function showTripExpenseModal(expenseId = null) {
           <button type="button" class="chip trip-entry-kind-chip ${_tripExpIsSettlement ? '' : 'active'}" data-entry-kind="expense" onclick="tripExpenseSetEntryKind('expense')">Expense</button>
           <button type="button" class="chip trip-entry-kind-chip ${_tripExpIsSettlement ? 'active' : ''}" data-entry-kind="settlement" onclick="tripExpenseSetEntryKind('settlement')">Payment / Settlement</button>
         </div>
+        <small>Expenses increase trip spending. Payments / settlements record money sent to another member and only update balances.</small>
       </label>
       <label class="fl full">Notes
         <textarea class="fi" id="tripExpenseNotes" rows="3" placeholder="Optional notes">${escHtml(expense?.notes || '')}</textarea>
@@ -8698,7 +8710,7 @@ async function showTripExpenseModal(expenseId = null) {
       <div id="tripSplitInputs"></div>
     </div>
     <div class="fa" style="margin-top:16px">
-      <button class="btn btn-p" onclick="saveTripExpenseModal(${expense?.id || 'null'})">${expense ? 'Save Expense' : 'Add Expense'}</button>
+      <button class="btn btn-p" id="tripExpenseSave" onclick="saveTripExpenseModal(${expense?.id || 'null'})">${expense ? 'Save Expense' : 'Add Expense'}</button>
       <button class="btn btn-g" onclick="closeModal()">Cancel</button>
     </div>
   `);
@@ -8739,6 +8751,11 @@ function tripExpenseChangePaidBy(key) {
 
 async function saveTripExpenseModal(expenseId = null) {
   if (!_selectedTripId) return;
+  if (!_tripExpIsSettlement && /^settlement$/i.test(document.getElementById('tripExpenseType')?.value.trim() || '')) {
+    tripExpenseSetEntryKind('settlement');
+    toast('Settlement is a payment. Review the sender and receiving member, then save payment.', 'warning');
+    return;
+  }
   const amountValue = document.getElementById('tripExpenseAmount')?.value || null;
   const members = _tripDetail?.members || [];
   const payer = members.find((member) => String(_memberKey(member)) === String(_tripExpPaidBy));
@@ -8777,8 +8794,8 @@ async function saveTripExpenseModal(expenseId = null) {
     shares = result.shares;
   }
   const body = {
-    expense_type: (document.getElementById('tripExpenseType')?.value.trim() || (_tripExpIsSettlement ? 'Settlement' : '')),
-    details: document.getElementById('tripExpenseDetails')?.value.trim(),
+    expense_type: _tripExpIsSettlement ? 'Settlement' : document.getElementById('tripExpenseType')?.value.trim(),
+    details: _tripExpIsSettlement ? 'Settlement' : document.getElementById('tripExpenseDetails')?.value.trim(),
     expense_date: document.getElementById('tripExpenseDate')?.value,
     quantity: document.getElementById('tripExpenseQty')?.value || null,
     unit_price: document.getElementById('tripExpensePrice')?.value || null,
@@ -8811,8 +8828,12 @@ async function saveTripExpenseModal(expenseId = null) {
       return;
     }
   }
-  if (!body.expense_type || !body.details || !body.expense_date) {
-    toast('Type, detail, and date are required', 'warning');
+  if (!_tripExpIsSettlement && (!body.expense_type || !body.details)) {
+    toast('Expense type and details are required', 'warning');
+    return;
+  }
+  if (!body.expense_date) {
+    toast('Date is required', 'warning');
     return;
   }
   const result = await api(expenseId ? `/api/trips/${_selectedTripId}/expenses/${expenseId}` : `/api/trips/${_selectedTripId}/expenses`, {
