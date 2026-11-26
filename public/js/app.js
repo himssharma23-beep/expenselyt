@@ -7912,6 +7912,7 @@ async function openTripDetail(tripId) {
   _tripExpEditId = null;
   syncTripListRowFromDetail(_tripDetail);
   renderTripDetail();
+  return _tripDetail;
 }
 
 function syncTripListRowFromDetail(trip) {

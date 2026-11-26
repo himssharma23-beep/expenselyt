@@ -1,4 +1,31 @@
 let ownTripsLoadError = '';
+const OWN_TRIPS_NEXT_TILE_STORAGE_KEY = 'expense-lite.own-trips-next-tile.v1';
+const OWN_TRIPS_PINNED_TRIP_STORAGE_KEY = 'expense-lite.own-trips-pinned-trip.v1';
+let ownTripsShowNextTile = true;
+let ownTripsPinnedTripId = '';
+try {
+  ownTripsShowNextTile = localStorage.getItem(OWN_TRIPS_NEXT_TILE_STORAGE_KEY) !== 'hidden';
+  ownTripsPinnedTripId = localStorage.getItem(OWN_TRIPS_PINNED_TRIP_STORAGE_KEY) || '';
+} catch (_) {}
+
+function setOwnTripsPinnedTrip(tripId) {
+  ownTripsPinnedTripId = tripId;
+  try {
+    localStorage.setItem(OWN_TRIPS_PINNED_TRIP_STORAGE_KEY, tripId);
+  } catch (_) {}
+  renderTripList();
+  document.getElementById('ownPinnedTrip')?.focus({ preventScroll: true });
+}
+
+function toggleOwnTripsNextTile() {
+  ownTripsShowNextTile = !ownTripsShowNextTile;
+  try {
+    localStorage.setItem(OWN_TRIPS_NEXT_TILE_STORAGE_KEY, ownTripsShowNextTile ? 'shown' : 'hidden');
+  } catch (_) {}
+  renderTripList();
+  document.getElementById('ownNextTileToggle')?.focus({ preventScroll: true });
+}
+
 function showOwnTripsLoadFailure(message) {
   ownTripsLoadError = message || 'Trip request failed';
   _selectedTripId = null;
@@ -48,6 +75,47 @@ async function openOwnTripPacking(tripId) {
   selectOwnTripTab('packing');
   document.getElementById('tripPackingPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   document.getElementById('packingNewItem')?.focus({ preventScroll: true });
+}
+
+function canAddOwnTripEntries(trip) {
+  return !!trip?.isOwner && ownTripStatus(trip) !== 'cancelled';
+}
+
+async function openOwnTripTileAction(tripId, tab) {
+  if (tab === 'packing') return openOwnTripPacking(tripId);
+  const trip = await openTripDetail(tripId);
+  if (!trip || String(_selectedTripId) !== String(tripId)) return;
+  selectOwnTripTab(tab);
+  if (!canAddOwnTripEntries(trip)) return;
+  if (tab === 'expenses') await showTripExpenseModal();
+  if (tab === 'payments') await ownTripPayment();
+  if (tab === 'settlement') {
+    const { transfers } = tripDetailModel(trip);
+    await ownTripPayment(transfers.length === 1 ? 0 : null);
+  }
+}
+
+function renderOwnTripTile(trip, pinned) {
+  const id = Number(trip?.id);
+  const days = trip ? ownTripDays(trip.start_date) : null;
+  const countdown = days !== null && days >= 0 && ownTripStatus(trip) === 'upcoming';
+  const packing = Math.max(0, Math.min(100, Number(trip?.packing_summary?.percent) || 0));
+  const canAdd = canAddOwnTripEntries(trip);
+  const actions = [
+    ...(canAdd ? [['expenses', 'Add expense', '<path d="M12 5v14M5 12h14"/>']] : []),
+    ['packing', 'Packing items', '<path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 14l3 3 5-5"/>'],
+    ...(canAdd && canEditTripExpensesByStatus(trip.status) ? [['payments', 'Record payment', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h4"/>']] : []),
+    ['settlement', canAdd ? 'Record settlement' : 'View settlement', '<path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/>'],
+  ];
+  return `<div class="own-summary-card own-next">
+    <button type="button" class="own-next-open" ${trip ? `onclick="openTripDetail(${id})"` : 'disabled'}>
+      <span class="own-eyebrow">${pinned ? 'PINNED TRIP' : 'NEXT TRIP'}</span>
+      <span class="own-next-main"><span><strong>${escHtml(trip?.destination || trip?.name || 'Your next adventure awaits')}</strong><small>${trip ? escHtml(ownTripDateRange(trip)) : 'Create a trip to start planning'}</small></span>
+      ${countdown ? `<span class="own-countdown"><b>${days}</b><small>days to go</small></span>` : ''}</span>
+      <span class="own-next-packing"><span>Packing</span><span class="own-progress-track"><i style="width:${packing}%"></i></span><strong>${packing}%</strong></span>
+    </button>
+    ${trip ? `<div class="own-tile-actions" role="group" aria-label="Trip actions">${actions.map(([tab, label, icon]) => `<button type="button" title="${label}" aria-label="${label}" onclick="openOwnTripTileAction(${id},'${tab}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg></button>`).join('')}</div>` : ''}
+  </div>`;
 }
 function ownTripRowMenuItems(trip) {
   const id = Number(trip.id);
@@ -104,19 +172,20 @@ function renderOwnTripsListing() {
   const upcoming = baseRows.filter(t => ownTripStatus(t) === 'upcoming' && ownTripDays(t.start_date) !== null && ownTripDays(t.start_date) >= 0)
     .sort((a, b) => ownTripDays(a.start_date) - ownTripDays(b.start_date));
   const next = upcoming[0];
+  const pinned = (_trips || []).find(trip => String(trip.id) === ownTripsPinnedTripId);
+  const tripPicker = ownTripsShowNextTile && (_trips || []).length ? `<select id="ownPinnedTrip" aria-label="Trip to show on top" title="Trip to show on top" onchange="setOwnTripsPinnedTrip(this.value)"><option value="">Next trip (automatic)</option>${_trips.map(trip => `<option value="${Number(trip.id)}"${trip === pinned ? ' selected' : ''}>${escHtml(trip.destination || trip.name || 'Untitled trip')} · ${escHtml(ownTripDate(trip.start_date))}</option>`).join('')}</select>` : '';
   const attention = baseRows.filter(t => ownTripStatus(t) === 'upcoming' && !t.packing_summary?.item_count).length;
   const spend = filtered.reduce((sum, t) => sum + tripDisplayAmount(t, tripsFilters.member || 'all'), 0);
-  const nextPacking = Math.max(0, Math.min(100, Number(next?.packing_summary?.percent) || 0));
   const categories = [...new Set([...TRIP_CATEGORY_OPTIONS, ...(_trips || []).map(t => t.category).filter(Boolean)])];
   const tabs = [['all', 'All'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['completed', 'Completed']];
   if (baseRows.some(t => ownTripStatus(t) === 'cancelled')) tabs.push(['cancelled', 'Cancelled']);
   const extraFilters = ['transport', 'packing'].filter(k => tripsFilters[k] && tripsFilters[k] !== 'all').length;
   const hasFilters = tripsFilters.search || ['category', 'member', 'transport', 'packing'].some(k => tripsFilters[k] && tripsFilters[k] !== 'all') || tripsFilters.status !== 'all';
   document.getElementById('main').innerHTML = `<div class="tab-content own-trips-page">
-    <header class="own-trips-header"><div><div class="own-eyebrow">OWN TRIPS · TRAVEL PLANNER</div><div class="own-title-row"><h1>All trips</h1><span class="own-count">${(_trips || []).length} trip${(_trips || []).length === 1 ? '' : 's'}</span></div></div><div class="own-header-actions"><details class="own-tools"><summary aria-label="Trip listing tools">&#8943;</summary><div><button onclick="downloadTripsPdf(_tripsFiltered)">Export PDF</button><button onclick="showTripExcelImport()">Import Excel</button></div></details><button class="own-primary" onclick="showTripModal()"><span aria-hidden="true">+</span> New trip</button></div></header>
+    <header class="own-trips-header"><div><div class="own-eyebrow">OWN TRIPS · TRAVEL PLANNER</div><div class="own-title-row"><h1>All trips</h1><span class="own-count">${(_trips || []).length} trip${(_trips || []).length === 1 ? '' : 's'}</span></div></div><div class="own-header-actions">${tripPicker}<button id="ownNextTileToggle" class="own-secondary" type="button" onclick="toggleOwnTripsNextTile()">${ownTripsShowNextTile ? (pinned ? 'Hide trip tile' : 'Hide next trip') : 'Show next trip'}</button><details class="own-tools"><summary aria-label="Trip listing tools">&#8943;</summary><div><button onclick="downloadTripsPdf(_tripsFiltered)">Export PDF</button><button onclick="showTripExcelImport()">Import Excel</button></div></details><button class="own-primary" onclick="showTripModal()"><span aria-hidden="true">+</span> New trip</button></div></header>
     ${ownTripsLoadError ? '<div class="own-load-warning" role="alert"><span>Could not refresh trips. Showing the previously loaded list.</span><button class="own-secondary" onclick="loadTrips()">Retry</button></div>' : ''}
-    <section class="own-summary" aria-label="Trip overview">
-      <button class="own-summary-card own-next" ${next ? `onclick="openTripDetail(${Number(next.id)})"` : 'disabled'}><span class="own-eyebrow">NEXT TRIP</span><span class="own-next-main"><span><strong>${escHtml(next?.destination || next?.name || 'Your next adventure awaits')}</strong><small>${next ? escHtml(ownTripDateRange(next)) : 'Create a trip to start planning'}</small></span><span class="own-countdown"><b>${next ? ownTripDays(next.start_date) : '—'}</b><small>${next ? 'days to go' : 'no trip planned'}</small></span></span><span class="own-next-packing"><span>Packing</span><span class="own-progress-track"><i style="width:${nextPacking}%"></i></span><strong>${nextPacking}%</strong></span></button>
+    <section class="own-summary${ownTripsShowNextTile ? '' : ' own-summary-two'}" aria-label="Trip overview">
+      ${ownTripsShowNextTile ? renderOwnTripTile(pinned || next, !!pinned) : ''}
       <div class="own-summary-card"><span class="own-eyebrow">TOTAL SPEND · SHOWN TRIPS</span><strong class="own-summary-value own-money">${fmtCur(spend)}</strong><small>Across ${filtered.length} trip${filtered.length === 1 ? '' : 's'} in this view${tripsFilters.member !== 'all' ? ' · selected member’s share' : ''}</small></div>
       <button class="own-summary-card own-attention" onclick="showTripsNeedingPacking()"><span class="own-eyebrow">NEEDS ATTENTION</span><strong class="own-summary-value">${attention}</strong><small>${attention === 1 ? 'upcoming trip with no packing list' : 'upcoming trips with no packing list'}</small></button>
     </section>
