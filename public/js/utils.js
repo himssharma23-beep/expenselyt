@@ -278,16 +278,14 @@ function _memberKey(m) {
 function fmtDate(d) {
   if (!d) return "";
   const raw = String(d).trim();
-  let dt;
   const dateOnly = dateOnlyFromValue(raw);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(dateOnly)) {
-    const [year, month, day] = dateOnly.split('-').map(Number);
-    dt = new Date(year, month - 1, day);
-  } else dt = new Date(raw);
+  const isCalendarDate = /^\d{4}-\d{2}-\d{2}$/.test(dateOnly);
+  const dt = new Date(isCalendarDate ? `${dateOnly}T00:00:00Z` : raw);
   if (Number.isNaN(dt.getTime())) return raw;
   const formatOptions = { day:"2-digit", month:"short", year:"numeric" };
-  if (window.__currencyPrefs?.timeZone && !/^\d{4}-\d{2}-\d{2}$/.test(dateOnly || '')) formatOptions.timeZone = window.__currencyPrefs.timeZone;
-  return dt.toLocaleDateString(window.__currencyPrefs.localeCode || "en-IN", formatOptions);
+  const timeZone = isCalendarDate ? 'UTC' : window.__currencyPrefs?.timeZone;
+  if (timeZone) formatOptions.timeZone = timeZone;
+  return dt.toLocaleDateString(window.__currencyPrefs?.localeCode || "en-IN", formatOptions);
 }
 
 function fmtCur(n) {

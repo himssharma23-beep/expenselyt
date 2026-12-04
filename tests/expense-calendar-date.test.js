@@ -53,7 +53,61 @@ test('failed expense request shows a retry message instead of a zero total and u
 test('expense display keeps calendar dates stable across month and year boundaries',()=>{
   const context=vm.createContext({window:{__currencyPrefs:{localeCode:'en-IN',timeZone:'America/Toronto'}},document:{body:null,addEventListener(){}},Date,Intl});
   vm.runInContext(fs.readFileSync('public/js/utils.js','utf8'),context);
-  for(const [date,expected] of [['2026-11-01','01 Nov 2026'],['2027-01-01','01 Jan 2027'],['2026-10-31','31 Oct 2026']]){
+  for(const [date,expected] of [['2026-12-01','01 Dec 2026'],['2026-12-01T00:00:00.000Z','01 Dec 2026'],['2027-01-01','01 Jan 2027'],['2026-10-31','31 Oct 2026']]){
     assert.equal(context.fmtDate(date),expected);
+  }
+});
+
+test('creating and editing an expense sends the selected calendar date to PostgreSQL', async () => {
+  const writes = [];
+  const client = {
+    query: async (sql, params) => {
+      writes.push({ sql, params });
+      return { rows: [{ id: 7 }] };
+    },
+  };
+  const context = vm.createContext({
+    num: Number, normalizeText: String, normalizeOptionalText: String, normalizeAmount: Number,
+    normalizeBankAccountId: () => null, getExpenseById: async () => ({ id: 7, amount: 25 }),
+    withTransaction: async (callback) => callback(client),
+  });
+  vm.runInContext(source.slice(source.indexOf('function normalizeDateValue('), source.indexOf('function formatDateOnlyValue(')), context);
+  vm.runInContext(source.slice(source.indexOf('async function addExpense('), source.indexOf('async function deleteExpense(')), context);
+
+  const expense = { item_name: 'Groceries', amount: 25, purchase_date: '2026-12-01' };
+  assert.equal(await context.addExpense(1, expense), 7);
+  await context.updateExpense(1, 7, { ...expense, purchase_date: '2027-01-01' });
+  assert.match(writes[0].sql, /INSERT INTO expenses .*purchase_date/);
+  assert.equal(writes[0].params[5], '2026-12-01');
+  assert.match(writes[1].sql, /purchase_date = \$5/);
+  assert.equal(writes[1].params[4], '2027-01-01');
+});
+
+test('dashboard and financial lookups return the saved expense date as text', async () => {
+  const date = '2026-12-01';
+  const databaseMidnight = new Date(`${date}T00:00:00+05:30`);
+  const query = async (sql, params) => {
+    if (!sql.includes('FROM expenses') || !sql.includes('ORDER BY')) return { rows: [] };
+    const recentOrExact = sql.includes('LIMIT 5') || sql.includes('LIMIT 30') || sql.includes('AND purchase_date = $2');
+    if (!recentOrExact) return { rows: [] };
+    if (sql.includes('AND purchase_date = $2')) assert.equal(params[1], date);
+    const returnsText = /to_char\((?:e\.)?purchase_date, 'YYYY-MM-DD'\) AS purchase_date/.test(sql);
+    return { rows: [{ purchase_date: returnsText ? date : databaseMidnight, amount: '25.00' }] };
+  };
+  const context = vm.createContext({
+    query, num: Number, yearGuardSql: () => 'TRUE', _localDate: () => date,
+    pgOpsDb: { getBankAccounts: async () => [] },
+    getLiveSplitFriends: async () => [], getLiveSplitGroups: async () => [], getReceivedLiveSplitShares: async () => [],
+    computeLiveSplitDashboardSummary: () => ({ totals: { oweToMe: 0, iOwe: 0 }, rows: [] }),
+  });
+  vm.runInContext(source.slice(source.indexOf('async function getDashboardData('), source.indexOf('async function getPublicSiteStats(')), context);
+  const finance = fs.readFileSync('db/postgres-finance.js', 'utf8');
+  vm.runInContext(finance.slice(finance.indexOf('async function getUserFinancialSummary('), finance.indexOf('module.exports =')), context);
+
+  const dashboard = await context.getDashboardData(1, 2026);
+  const summary = await context.getUserFinancialSummary(1);
+  const detail = await context.getExpensesForDate(1, date);
+  for (const row of [dashboard.recentExpenses[0], summary.recent_expenses[0], detail.expenses[0]]) {
+    assert.equal(JSON.parse(JSON.stringify(row)).purchase_date, date);
   }
 });

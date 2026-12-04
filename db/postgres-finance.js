@@ -1014,7 +1014,7 @@ async function getUserFinancialSummary(userId) {
     query(`SELECT to_char(purchase_date, 'YYYY-MM') AS month, COALESCE(SUM(amount),0) AS total, COUNT(*)::int AS count FROM expenses WHERE user_id = $1 AND deleted_at IS NULL AND purchase_date >= (CURRENT_DATE - INTERVAL '6 months') GROUP BY month ORDER BY month DESC`, [userId]),
     query(`SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorized') AS category, COALESCE(SUM(amount),0) AS total, COUNT(*)::int AS count FROM expenses WHERE user_id = $1 AND deleted_at IS NULL GROUP BY category ORDER BY total DESC LIMIT 20`, [userId]),
     query(`SELECT purchase_date::text AS day, COALESCE(SUM(amount),0) AS total, COUNT(*)::int AS count FROM expenses WHERE user_id = $1 AND deleted_at IS NULL AND purchase_date >= (CURRENT_DATE - INTERVAL '365 days') GROUP BY purchase_date ORDER BY purchase_date DESC`, [userId]),
-    query(`SELECT purchase_date, item_name, amount, is_extra FROM expenses WHERE user_id = $1 AND deleted_at IS NULL ORDER BY purchase_date DESC LIMIT 30`, [userId]),
+    query(`SELECT to_char(e.purchase_date, 'YYYY-MM-DD') AS purchase_date, item_name, amount, is_extra FROM expenses e WHERE user_id = $1 AND deleted_at IS NULL ORDER BY e.purchase_date DESC LIMIT 30`, [userId]),
     query('SELECT id, name FROM friends WHERE user_id = $1 AND deleted_at IS NULL', [userId]),
     query(`SELECT r.name, r.status, r.principal, r.annual_rate, r.tenure_months, r.monthly_emi, r.start_date, COUNT(i.id)::int AS total_installments, COALESCE(SUM(CASE WHEN i.paid_amount >= i.emi_amount * 0.99 THEN 1 ELSE 0 END),0)::int AS paid_count, COALESCE(SUM(CASE WHEN i.paid_amount < i.emi_amount * 0.99 THEN i.emi_amount ELSE 0 END),0) AS remaining_amount FROM emi_records r LEFT JOIN emi_installments i ON i.emi_id = r.id WHERE r.user_id = $1 GROUP BY r.id ORDER BY r.id DESC`, [userId]),
     query('SELECT id, card_name, bank_name, last4, credit_limit FROM credit_cards WHERE user_id = $1', [userId]),
@@ -1070,7 +1070,7 @@ async function getExpensesForDate(userId, dateKey) {
   const date = String(dateKey || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { day: date, total: 0, count: 0, expenses: [] };
   const result = await query(
-    `SELECT purchase_date, item_name, amount, is_extra
+    `SELECT to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date, item_name, amount, is_extra
      FROM expenses
      WHERE user_id = $1 AND deleted_at IS NULL AND purchase_date = $2
      ORDER BY id ASC`,
@@ -1078,7 +1078,6 @@ async function getExpensesForDate(userId, dateKey) {
   );
   const expenses = result.rows.map((row) => ({
     ...row,
-    purchase_date: row.purchase_date instanceof Date ? row.purchase_date.toISOString().slice(0, 10) : String(row.purchase_date || '').slice(0, 10),
     amount: num(row.amount),
     is_extra: !!row.is_extra,
   }));

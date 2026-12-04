@@ -4547,10 +4547,10 @@ async function getDashboardData(userId, year) {
       [userId, currentYear, currentMonth]
     ),
     query(
-      `SELECT *
-       FROM expenses
-       WHERE user_id = $1 AND ${yearGuardSql()} AND deleted_at IS NULL
-       ORDER BY purchase_date DESC, id DESC
+      `SELECT e.*, to_char(e.purchase_date, 'YYYY-MM-DD') AS purchase_date
+       FROM expenses e
+       WHERE e.user_id = $1 AND ${yearGuardSql('e')} AND e.deleted_at IS NULL
+       ORDER BY e.purchase_date DESC, e.id DESC
        LIMIT 5`,
       [userId]
     ),
