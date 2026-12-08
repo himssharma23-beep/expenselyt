@@ -3670,32 +3670,17 @@
         <div style="font-size:12px;color:var(--t3)">
           ${settle.direction === 'received' ? 'Use this when friend paid you back.' : 'Use this when you paid this friend.'}
         </div>
-        <label class="fc"><input type="checkbox" ${settle.record_finance ? 'checked' : ''} onchange="liveSplitSettleField('record_finance', this.checked)"><span>Also record this in my finances</span></label>
-        ${settle.record_finance ? `
+        <div role="group" aria-labelledby="liveSplitSettleBankLabel">
+          <div id="liveSplitSettleBankLabel" style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:8px">${settle.direction === 'received' ? 'Add To Bank' : 'Deduct From Bank'}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="chip ${settle.finance_target === 'none' ? 'active' : ''}" onclick="liveSplitSettleField('finance_target','none')">None</button>
-            <button class="chip ${settle.finance_target === 'expense' ? 'active' : ''}" onclick="liveSplitSettleField('finance_target','expense')">Bank Account</button>
-            ${settle.direction === 'paid' ? `<button class="chip ${settle.finance_target === 'card' ? 'active' : ''}" onclick="liveSplitSettleField('finance_target','card')">Credit Card</button>` : ''}
+            <button type="button" class="chip ${settle.bank_account_id == null ? 'active' : ''}" aria-pressed="${settle.bank_account_id == null}" onclick="liveSplitSettleField('bank_account_id', null)">None</button>
+            ${(state.bankAccounts || []).map((bank) => {
+              const id = Number(bank.id);
+              const selected = settle.bank_account_id === id;
+              return `<button type="button" class="chip ${selected ? 'active' : ''}" aria-pressed="${selected}" onclick="liveSplitSettleField('bank_account_id', ${id})">${escHtml(formatBankAccountLabel(id))}</button>`;
+            }).join('')}
           </div>
-          ${settle.finance_target === 'expense' ? `
-            <label class="fl">${settle.direction === 'received' ? 'Add To Bank' : 'Deduct From Bank'} (optional)
-              <select class="fi" onchange="liveSplitSettleField('bank_account_id', this.value)">
-                <option value="">Do not update bank</option>
-                ${(state.bankAccounts || []).map((bank) => `<option value="${Number(bank.id)}" ${Number(settle.bank_account_id) === Number(bank.id) ? 'selected' : ''}>${escHtml(String(bank.bank_name || 'Bank').trim())}${bank.account_name ? ` - ${escHtml(String(bank.account_name).trim())}` : ''}</option>`).join('')}
-              </select>
-            </label>
-          ` : settle.finance_target === 'card' ? `
-            <label class="fl">Credit Card
-              <select class="fi" onchange="liveSplitSettleField('card_id', this.value)">
-                <option value="">None</option>
-                ${(state.creditCards || []).map((card) => `<option value="${Number(card.id)}" ${Number(settle.card_id) === Number(card.id) ? 'selected' : ''}>${escHtml(String(card.card_name || 'Card').trim())} (${escHtml(String(card.bank_name || 'Bank').trim())} **${escHtml(String(card.last4 || ''))})</option>`).join('')}
-              </select>
-            </label>
-            <label class="fl">Discount % (optional)
-              <input class="fi" type="number" step="0.1" min="0" max="100" value="${escHtml(String(settle.card_discount_pct ?? 0))}" onchange="liveSplitSettleField('card_discount_pct', this.value)">
-            </label>
-          ` : ``}
-        ` : ''}
+        </div>
         <div class="fa live-split-settle-actions">
           <button class="btn btn-p" ${state.settleBusy ? 'disabled' : ''} onclick="liveSplitSaveSettle()">${state.settleBusy ? liveSplitBusyLabel('Saving...') : 'Settle'}</button>
           <button class="btn btn-g" onclick="liveSplitCancelSettle()">Cancel</button>
@@ -3982,8 +3967,8 @@
   async function openSettleModal(friendId) {
     const id = Number(friendId);
     if (!id) return;
-    await ensureFinanceOptionsLoaded();
-    const firstCard = (state.creditCards || [])[0] || null;
+    const banks = await liveSplitApi('/api/banks').catch(() => null);
+    if (Array.isArray(banks?.accounts)) state.bankAccounts = banks.accounts;
     const row = buildVisibleLiveSplitRows().find((item) => Number(item.friend_id) === id);
     const current = r2(row?.amount);
     const direction = current < 0 ? 'paid' : 'received';
@@ -3994,11 +3979,7 @@
       direction,
       settlement_date: todayLocalIso(),
       outstanding_amount: outstanding,
-      record_finance: false,
-      finance_target: 'none',
       bank_account_id: null,
-      card_id: firstCard ? Number(firstCard.id) : null,
-      card_discount_pct: firstCard ? Number(firstCard.default_discount_pct || 0) : 0,
     };
     renderSettleModal();
   }
@@ -4082,9 +4063,7 @@
           heading: 'Settlement',
           session_id: sessionKey,
           finance: {
-            bank_account_id: settle.record_finance && settle.finance_target === 'expense' ? Number(settle.bank_account_id) || null : null,
-            card_id: settle.record_finance && settle.finance_target === 'card' && settle.direction === 'paid' ? Number(settle.card_id) || null : null,
-            card_discount_pct: Number(settle.card_discount_pct || 0),
+            bank_account_id: settle.bank_account_id,
           },
         },
       });
@@ -7877,22 +7856,11 @@ function paymentManagerPreview(people, mode) {
   window.liveSplitSaveSettle = saveSettleEntry;
   window.liveSplitSettleField = function liveSplitSettleField(field, value) {
     if (!state.settle) return;
-    if (field === 'amount') {
-      state.settle.amount = value;
-      return;
+    state.settle[field] = value;
+    if (field === 'direction' || field === 'bank_account_id') renderSettleModal();
+    if (field === 'bank_account_id') {
+      document.querySelector('[aria-labelledby="liveSplitSettleBankLabel"] [aria-pressed="true"]')?.focus({ preventScroll: true });
     }
-    if (field === 'record_finance') state.settle.record_finance = !!value;
-    else if (field === 'direction') {
-      state.settle.direction = value;
-      if (value !== 'paid' && state.settle.finance_target === 'card') state.settle.finance_target = 'expense';
-    }
-    else if (field === 'finance_target') {
-      state.settle.finance_target = value === 'card' && state.settle.direction !== 'paid' ? 'expense' : value;
-    }
-    else if (field === 'bank_account_id' || field === 'card_id') state.settle[field] = value ? Number(value) : null;
-    else if (field === 'card_discount_pct') state.settle.card_discount_pct = Number(value || 0);
-    else state.settle[field] = value;
-    renderSettleModal();
   };
   window.liveSplitOpenDetails = openRowDetails;
   window.liveSplitToggleFriendMonth = toggleFriendMonth;

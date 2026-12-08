@@ -2309,6 +2309,14 @@ body {
   gap: 14px;
 }
 
+.sp-payment-request-modal {
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+
+.sp-payment-request-modal input[type="file"] { min-width: 0; }
+
 .sp-modal-head {
   display: flex;
   align-items: flex-start;

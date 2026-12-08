@@ -1,3 +1,5 @@
+const { detectRasterImageMime } = require('./upload-security');
+
 function normalizeSocietyBankDetails(value, current = {}) {
   if (value === undefined) return current || {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Object.assign(new Error('Invalid society bank details'), {statusCode:400});
@@ -16,9 +18,8 @@ function normalizeSocietyBankDetails(value, current = {}) {
 function societyQrImageExtension(file) {
   const b = file?.buffer;
   if (!b || b.length > 5*1024*1024) throw Object.assign(new Error('QR image must be at most 5 MB'), {statusCode:400});
-  if (b.length >= 8 && b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return '.png';
-  if (b.length >= 3 && b[0] === 255 && b[1] === 216 && b[2] === 255) return '.jpg';
-  if (b.length >= 12 && b.toString('ascii',0,4) === 'RIFF' && b.toString('ascii',8,12) === 'WEBP') return '.webp';
+  const extension = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' }[detectRasterImageMime(b)];
+  if (extension) return extension;
   throw Object.assign(new Error('Upload a PNG, JPEG or WebP QR image'), {statusCode:400});
 }
 module.exports = {normalizeSocietyBankDetails, societyQrImageExtension};

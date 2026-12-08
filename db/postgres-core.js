@@ -6,6 +6,9 @@ const { syncSourceBankPayment } = require('./source-bank-payment');
 const { query, withTransaction } = require('./postgres');
 const pgBillingDb = require('./postgres-billing');
 const { buildTripPaymentObligations } = require('../utils/trip-payment-obligations');
+const { detectRasterImageMime } = require('../utils/upload-security');
+
+const SOCIETY_PAYMENT_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
 
 function num(value) {
   return Number(value || 0);
@@ -7031,6 +7034,12 @@ async function ensureSocietyTables() {
   await query(`ALTER TABLE society_payment_requests ADD COLUMN IF NOT EXISTS reviewed_by BIGINT REFERENCES users(id) ON DELETE SET NULL`);
   await query(`ALTER TABLE society_payment_requests ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
   await query(`
+    CREATE TABLE IF NOT EXISTS society_payment_request_screenshots (
+      request_id BIGINT PRIMARY KEY REFERENCES society_payment_requests(id) ON DELETE CASCADE,
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/jpeg', 'image/webp')),
+      image_bytes BYTEA NOT NULL CHECK (octet_length(image_bytes) BETWEEN 1 AND ${SOCIETY_PAYMENT_SCREENSHOT_MAX_BYTES})
+    )`);
+  await query(`
     CREATE TABLE IF NOT EXISTS society_elections (
       id BIGSERIAL PRIMARY KEY,
       society_id BIGINT NOT NULL REFERENCES societies(id) ON DELETE CASCADE,
@@ -7230,6 +7239,7 @@ function mapSocietyPaymentRequestRow(row) {
     requested_amount: num(row.requested_amount || 0),
     requested_paid_on: row.requested_paid_on || null,
     member_note: row.member_note || '',
+    ...(row.has_payment_screenshot != null ? { has_payment_screenshot: row.has_payment_screenshot } : {}),
     request_source: row.request_source || 'society_portal',
     status: row.status || 'pending',
     review_note: row.review_note || '',
@@ -7764,7 +7774,11 @@ async function getSocietyMemberPortalRecordById(memberId) {
   };
 }
 
-async function createSocietyContributionPaymentRequestByMember(memberId, data = {}) {
+async function createSocietyContributionPaymentRequestByMember(memberId, data = {}, screenshot) {
+  if (!Buffer.isBuffer(screenshot) || !screenshot.length) throw validationError('Attach a payment screenshot.');
+  if (screenshot.length > SOCIETY_PAYMENT_SCREENSHOT_MAX_BYTES) throw validationError('Payment screenshot must be 5 MB or smaller.');
+  const mimeType = detectRasterImageMime(screenshot);
+  if (!mimeType) throw validationError('Upload a PNG, JPEG, or WebP payment screenshot.');
   await ensureSocietyTables();
   return withTransaction(async (client) => {
     const memberResult = await client.query(
@@ -7775,7 +7789,7 @@ async function createSocietyContributionPaymentRequestByMember(memberId, data = 
               m.is_active
        FROM society_members m
        WHERE m.id = $1
-       LIMIT 1`,
+       LIMIT 1 FOR UPDATE`,
       [memberId]
     );
     const member = memberResult.rows[0];
@@ -7811,7 +7825,7 @@ async function createSocietyContributionPaymentRequestByMember(memberId, data = 
        LIMIT 1`,
       [member.society_id, member.id, monthKey]
     );
-    if (pendingResult.rows[0]) return mapSocietyPaymentRequestRow(pendingResult.rows[0]);
+    if (pendingResult.rows[0]) throw validationError('A payment request is already pending for this month.');
 
     const inserted = await client.query(
       `INSERT INTO society_payment_requests (
@@ -7822,8 +7836,26 @@ async function createSocietyContributionPaymentRequestByMember(memberId, data = 
       RETURNING *`,
       [member.society_id, member.id, monthKey, requestedAmount, requestedPaidOn, memberNote]
     );
-    return mapSocietyPaymentRequestRow(inserted.rows[0]);
+    const request = inserted.rows[0];
+    await client.query(
+      `INSERT INTO society_payment_request_screenshots (request_id, mime_type, image_bytes) VALUES ($1, $2, $3)`,
+      [request.id, mimeType, screenshot]
+    );
+    return mapSocietyPaymentRequestRow({ ...request, has_payment_screenshot: true });
   });
+}
+
+async function getSocietyPaymentRequestScreenshot(userId, requestId) {
+  await ensureSocietyTables();
+  const result = await query(
+    `SELECT proof.mime_type, proof.image_bytes
+     FROM society_payment_request_screenshots proof
+     JOIN society_payment_requests req ON req.id = proof.request_id
+     JOIN societies s ON s.id = req.society_id
+     WHERE proof.request_id = $1 AND s.user_id = $2`,
+    [requestId, userId]
+  );
+  return result.rows[0] || null;
 }
 
 async function getSocietyContributionPaymentRequestNotificationContext(requestId) {
@@ -8633,10 +8665,12 @@ async function getSocietyDetail(userId, societyId, options = {}) {
       [societyId]
     ),
     query(
-      `SELECT id, society_id, member_id, month_key, requested_amount, requested_paid_on, member_note, request_source, status, review_note, reviewed_by, reviewed_at, created_at, updated_at
-       FROM society_payment_requests
-       WHERE society_id = $1
-       ORDER BY created_at DESC, id DESC`,
+      `SELECT req.*, EXISTS (
+         SELECT 1 FROM society_payment_request_screenshots proof WHERE proof.request_id = req.id
+       ) AS has_payment_screenshot
+       FROM society_payment_requests req
+       WHERE req.society_id = $1
+       ORDER BY req.created_at DESC, req.id DESC`,
       [societyId]
     ),
     query(
@@ -10240,6 +10274,8 @@ module.exports = {
   getSocietyMemberPortalDashboard,
   saveSocietyContribution,
   createSocietyContributionPaymentRequestByMember,
+  getSocietyPaymentRequestScreenshot,
+  SOCIETY_PAYMENT_SCREENSHOT_MAX_BYTES,
   getSocietyContributionPaymentRequestNotificationContext,
   getSocietyPendingApprovalCount,
   reviewSocietyContributionPaymentRequest,

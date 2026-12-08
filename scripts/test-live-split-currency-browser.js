@@ -18,7 +18,8 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
       if(url==='/api/live-split/groups')return {groups:own};
       if(url==='/api/live-split/currency-rates')return {rates};
       if(url.startsWith('/api/live-split/groups/shared'))return {groups:shared};
-      if(url==='/api/banks')return {accounts:[]};if(url==='/api/cc/cards')return {cards:[]};
+      if(url==='/api/banks')return {accounts:[{id:7,bank_name:'TD',account_name:'Chequing'},{id:8,bank_name:'TD',account_name:'Savings'}]};
+      if(url==='/api/cc/cards')return {cards:[{id:12,card_name:'Visa'}]};
       return {trips:[],invites:[]};
     };
     openModal=(title,html)=>{document.getElementById('modal').innerHTML=html;};closeModal=()=>{document.getElementById('modal').innerHTML='';};toast=()=>{};
@@ -60,10 +61,29 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
   assert.equal(await page.$eval('.summary-amount',e=>e.textContent),expectedINR);
   assert.match(await page.$eval('section[data-live-split-currency="CAD"]',e=>e.textContent),/25.00/);
   await page.click('section[data-live-split-currency="INR"] [onclick^="liveSplitOpenSettle"]');
+  const bankGroup = '[aria-labelledby="liveSplitSettleBankLabel"]';
+  await page.waitForSelector(bankGroup);
   assert.match(await page.$eval('#modal',e=>e.textContent),/3,05,251.53/);
+  assert.deepEqual(await page.$$eval(`${bankGroup} button`,buttons=>buttons.map(button=>button.textContent)),['None','TD - Chequing','TD - Savings']);
+  assert.equal(await page.$eval(`${bankGroup} [aria-pressed="true"]`,button=>button.textContent),'None');
+  assert.doesNotMatch(await page.$eval('#modal',e=>e.textContent),/Also record this|Credit Card|Do not update bank/);
+  await page.click(`${bankGroup} button:nth-child(2)`);
+  assert.equal(await page.$eval(`${bankGroup} [aria-pressed="true"]`,button=>button.textContent),'TD - Chequing');
   await page.evaluate(()=>{liveSplitSettleField('amount','100');return liveSplitSaveSettle();});
   const settlement=await page.evaluate(()=>sent.find(item=>item.url==='/api/live-split/groups'));
   assert.equal(settlement.currency_code,'INR');assert.equal(settlement.total_amount,100);assert.equal(settlement.split_mode,'settlement');
+  assert.deepEqual(settlement.finance,{bank_account_id:7});
+
+  await page.evaluate(()=>liveSplitOpenSettle(21));
+  assert.equal(await page.$eval(`${bankGroup} [aria-pressed="true"]`,button=>button.textContent),'None');
+  await page.click('[onclick="liveSplitSettleField(\'direction\',\'paid\')"]');
+  assert.equal(await page.$eval('#liveSplitSettleBankLabel',label=>label.textContent),'Deduct From Bank');
+  await page.click(`${bankGroup} button:nth-child(3)`);
+  await page.click(`${bankGroup} button:first-child`);
+  await page.evaluate(()=>{liveSplitSettleField('amount','100');return liveSplitSaveSettle();});
+  const paid=await page.evaluate(()=>sent.filter(item=>item.url==='/api/live-split/groups').at(-1));
+  assert.equal(paid.paid_by,'You');
+  assert.deepEqual(paid.finance,{bank_account_id:null});
   assert.deepEqual(errors,[]);console.log('Live Split browser checks passed: CAD viewer, INR native balance, independent CAD/INR scopes, unchanged amounts.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

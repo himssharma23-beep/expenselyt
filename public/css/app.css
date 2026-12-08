@@ -176,6 +176,33 @@ input, select, textarea { font-family: var(--ff); }
   background:rgba(255,255,255,0.78);
   backdrop-filter:blur(10px);
 }
+.expense-bank-balances {
+  margin-bottom:10px;
+  padding:10px 12px;
+  border:1px solid var(--border);
+  border-radius:14px;
+  background:var(--white);
+}
+.expense-bank-balances ul {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:8px 0 0;
+  padding:0;
+  list-style:none;
+}
+.expense-bank-balances li {
+  display:grid;
+  gap:3px;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  padding:6px 10px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  color:var(--t2);
+  font-size:12px;
+}
+.expense-bank-balances strong { color:var(--t1); font-size:14px; }
 .expense-period-grid {
   display:grid;
   grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);

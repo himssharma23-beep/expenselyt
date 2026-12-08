@@ -41,7 +41,7 @@ test('failed expense request shows a retry message instead of a zero total and u
   const stop=app.indexOf('  if (!_expenseCategories.length)',start);
   assert.ok(start>=0&&stop>start);
   const main={innerHTML:''};
-  const context=vm.createContext({expFilters:{year:2026,month:10,spendType:'all'},_bankAccounts:[{}],_ccCards:[{}],document:{getElementById:()=>main},escHtml:value=>value,api:async()=>({success:false,error:'Expenses are temporarily unavailable'})});
+  const context=vm.createContext({expFilters:{year:2026,month:10,spendType:'all'},_ccCards:[{}],refreshExpenseBanks:async()=>{},document:{getElementById:()=>main},escHtml:value=>value,api:async()=>({success:false,error:'Expenses are temporarily unavailable'})});
   vm.runInContext(app.slice(start,stop)+'}',context);
   await context.loadExpenses();
   assert.match(main.innerHTML,/Could not load expenses/);

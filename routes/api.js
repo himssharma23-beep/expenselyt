@@ -5236,19 +5236,31 @@ router.post('/public/society-portal/logout', (req, res) => {
   return res.json({ success: true });
 });
 
-router.post('/public/society-portal/payment-requests', requireSocietyPortalAuth, async (req, res) => {
+const societyPaymentScreenshotUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: pgCoreDb.SOCIETY_PAYMENT_SCREENSHOT_MAX_BYTES + 1, files: 1, fields: 4, fieldSize: 4096 },
+}).single('payment_screenshot');
+
+function withSocietyPaymentScreenshot(req, res, next) {
+  societyPaymentScreenshotUpload(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Payment screenshot must be 5 MB or smaller.' });
+    return res.status(400).json({ error: 'Could not read the payment screenshot. Choose one image and try again.' });
+  });
+}
+
+router.post('/public/society-portal/payment-requests', requireSocietyPortalAuth, withSocietyPaymentScreenshot, async (req, res) => {
   try {
     const request = await pgCoreDb.createSocietyContributionPaymentRequestByMember(
       req.societyPortal.memberId,
-      req.body || {}
+      req.body || {},
+      req.file?.buffer
     );
-    const notificationContext = await pgCoreDb.getSocietyContributionPaymentRequestNotificationContext(request?.id);
-    if (notificationContext) {
-      try {
-        await notifyAdminAboutSocietyPaymentRequest(notificationContext);
-      } catch (notifyErr) {
-        console.error('notifyAdminAboutSocietyPaymentRequest failed', notifyErr);
-      }
+    try {
+      const notificationContext = await pgCoreDb.getSocietyContributionPaymentRequestNotificationContext(request.id);
+      if (notificationContext) await notifyAdminAboutSocietyPaymentRequest(notificationContext);
+    } catch (notifyErr) {
+      console.error('notifyAdminAboutSocietyPaymentRequest failed', notifyErr);
     }
     const response = await buildSocietyPortalSessionResponse(req);
     return res.json({
@@ -12747,6 +12759,21 @@ router.put('/societies/:id/contributions/:memberId', async (req, res) => {
     res.json({ success: true, contribution });
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message || 'Could not save contribution.' });
+  }
+});
+
+router.get('/societies/payment-requests/:id/screenshot', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const requestId = Number(req.params.id);
+    const screenshot = Number.isSafeInteger(requestId) && requestId > 0
+      ? await pgCoreDb.getSocietyPaymentRequestScreenshot(req.session.userId, requestId)
+      : null;
+    if (!screenshot) return res.status(404).json({ error: 'Payment screenshot not found.' });
+    res.set({ 'Content-Type': screenshot.mime_type, 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' });
+    return res.send(screenshot.image_bytes);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: 'Could not load the payment screenshot.' });
   }
 });
 

@@ -45,6 +45,7 @@ Create `/etc/nginx/sites-available/expense-lite-ai`:
 ```nginx
 server {
     server_name your-domain.com www.your-domain.com;
+    client_max_body_size 32m;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -58,6 +59,8 @@ server {
     }
 }
 ```
+
+For an existing Nginx setup, allow at least `6m` on `/api/public/society-portal/payment-requests` so a 5 MB payment screenshot fits with its form data.
 
 Enable it:
 

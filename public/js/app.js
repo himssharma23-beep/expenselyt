@@ -2287,6 +2287,36 @@ async function logout() {
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // EXPENSES
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+function expenseBankName(bank) {
+  return [bank.bank_name, bank.account_name].filter(Boolean).join(' - ');
+}
+
+function renderExpenseBankBalances(accounts) {
+  if (!accounts.length) return '';
+  return `<section class="expense-bank-balances" aria-labelledby="expenseBankBalanceTitle">
+    <h3 id="expenseBankBalanceTitle" class="expense-filter-label">Bank balances</h3>
+    <ul>${accounts.map(bank => `<li><span>${escHtml(expenseBankName(bank))}</span><strong>${escHtml(fmtCur(bank.balance))}</strong></li>`).join('')}</ul>
+  </section>`;
+}
+
+let expenseBankRequestId = 0;
+async function refreshExpenseBanks() {
+  const requestId = ++expenseBankRequestId;
+  const data = await api('/api/banks');
+  if (requestId !== expenseBankRequestId || !Array.isArray(data?.accounts)) return;
+  _bankAccounts = data.accounts;
+  const balances = document.getElementById('expenseBankBalances');
+  if (balances) balances.innerHTML = renderExpenseBankBalances(_bankAccounts);
+}
+
+function expenseBankOptionsHtml(selectedId, placeholder) {
+  return `<option value="">${escHtml(placeholder)}</option>${_bankAccounts.map(bank => {
+    const name = expenseBankName(bank);
+    const label = `${name}${bank.is_default ? ' (Default)' : ''} · ${fmtCur(bank.balance)}`;
+    return `<option value="${Number(bank.id)}" ${String(selectedId ?? '') === String(bank.id) ? 'selected' : ''}>${escHtml(label)}</option>`;
+  }).join('')}`;
+}
+
 async function loadExpenses() {
   const f = expFilters;
   let qs = f.year !== null ? `?year=${f.year}` : '?year=all';
@@ -2294,13 +2324,10 @@ async function loadExpenses() {
   if (f.search) qs += `&search=${encodeURIComponent(f.search)}`;
   if (f.spendType !== 'all') qs += `&spendType=${f.spendType}`;
 
-  if (!_bankAccounts.length || !_ccCards.length) {
+  const bankAccountsRequest = refreshExpenseBanks();
+  if (!_ccCards.length) {
     try {
-      const [banksData, cardsData] = await Promise.all([
-        !_bankAccounts.length ? api('/api/banks') : Promise.resolve(null),
-        !_ccCards.length ? api('/api/cc/cards') : Promise.resolve(null),
-      ]);
-      if (banksData?.accounts) _bankAccounts = banksData.accounts;
+      const cardsData = await api('/api/cc/cards');
       if (cardsData?.cards) _ccCards = cardsData.cards;
     } catch (_) {}
   }
@@ -2318,6 +2345,7 @@ async function loadExpenses() {
   let list = data.expenses || [];
   if (getShowExpensePageIncomeHistoryPreference() && f.spendType === 'all') {
     try {
+      await bankAccountsRequest;
       const incomeRows = await ensureExpenseIncomeHistoryLoaded(true);
       const q = String(f.search || '').trim().toLowerCase();
       const filteredIncomeRows = incomeRows.filter((item) => {
@@ -2441,6 +2469,8 @@ async function loadExpenses() {
         </div>
       </div>
 
+      <div id="expenseBankBalances">${renderExpenseBankBalances(_bankAccounts)}</div>
+
       <div class="expense-toolbar-card">
         <div class="expense-period-grid">
           <div class="expense-filter-block">
@@ -2561,10 +2591,7 @@ async function showExpenseForm(id) {
   if (!_expenseCategories.length) {
     try { await loadExpenseCategories(); } catch (_) {}
   }
-  if (!_bankAccounts.length) {
-    const banksData = await api('/api/banks');
-    _bankAccounts = banksData?.accounts || [];
-  }
+  await refreshExpenseBanks();
   let existingCcLink = null;
   if (id) {
     const ccData = await api(`/api/cc/txns/by-source?source=expense&source_id=${id}`);
@@ -2575,9 +2602,9 @@ async function showExpenseForm(id) {
     }
   }
   window._expenseEntryMode = id ? 'expense' : 'expense';
-  const bankOpts = `<option value="">-- Do not deduct from bank --</option>${_bankAccounts.map(a => `<option value="${a.id}" ${e.bank_account_id == a.id ? 'selected' : ''}>${escHtml(a.bank_name)}${a.account_name ? ' - ' + escHtml(a.account_name) : ''}${a.is_default ? ' (Default)' : ''}</option>`).join('')}`;
+  const bankOpts = expenseBankOptionsHtml(e.bank_account_id, '-- Do not deduct from bank --');
   const incomeDefaultBank = _bankAccounts.find((a) => a.is_default) || _bankAccounts[0] || null;
-  const incomeBankOpts = `<option value="">-- Select bank account --</option>${_bankAccounts.map(a => `<option value="${a.id}" ${incomeDefaultBank && Number(incomeDefaultBank.id) === Number(a.id) ? 'selected' : ''}>${escHtml(a.bank_name)}${a.account_name ? ' - ' + escHtml(a.account_name) : ''}${a.is_default ? ' (Default)' : ''}</option>`).join('')}`;
+  const incomeBankOpts = expenseBankOptionsHtml(incomeDefaultBank?.id, '-- Select bank account --');
   openModal(id ? 'Edit Expense' : 'Add Expense', `
     ${id ? '' : `
       <div class="expense-mode-tabs" role="tablist" aria-label="Expense entry mode">
@@ -2707,8 +2734,6 @@ async function saveExpense(id) {
     if (!incomeRes?.success) { toast(incomeRes?.error || 'Could not add income to bank balance', 'error'); return; }
     closeModal();
     toast(`${fmtCur(incomeAmount)} added to ${bank.bank_name}${bank.account_name ? ` - ${bank.account_name}` : ''}`, 'success');
-    const banksData = await api('/api/banks');
-    _bankAccounts = banksData?.accounts || [];
     _expenseIncomeHistoryCacheUserId = null;
     _expenseIncomeHistoryCache = [];
     loadExpenses();
@@ -2817,12 +2842,7 @@ async function showExpenseScanModal() {
   if (!_expenseCategories.length) {
     try { await loadExpenseCategories(); } catch (_) {}
   }
-  if (!_bankAccounts.length) {
-    try {
-      const banksData = await api('/api/banks');
-      _bankAccounts = banksData?.accounts || [];
-    } catch (_) {}
-  }
+  await refreshExpenseBanks();
   await getCcCardsForForm();
   _expenseScanDraft = null;
   _expenseScanCommonBankId = '';
@@ -2844,11 +2864,11 @@ async function showExpenseScanModal() {
 }
 
 function expenseScanBankOptionsHtml() {
-  return `<option value="">-- Do not deduct from bank --</option>${(_bankAccounts || []).map((account) => `<option value="${account.id}" ${String(_expenseScanCommonBankId || '') === String(account.id) ? 'selected' : ''}>${escHtml(account.bank_name)}${account.account_name ? ` - ${escHtml(account.account_name)}` : ''}${account.is_default ? ' (Default)' : ''}</option>`).join('')}`;
+  return expenseBankOptionsHtml(_expenseScanCommonBankId, '-- Do not deduct from bank --');
 }
 
 function expenseScanRowBankOptionsHtml(selectedValue) {
-  return `<option value="">-- Use overall bank setting --</option>${(_bankAccounts || []).map((account) => `<option value="${account.id}" ${String(selectedValue || '') === String(account.id) ? 'selected' : ''}>${escHtml(account.bank_name)}${account.account_name ? ` - ${escHtml(account.account_name)}` : ''}${account.is_default ? ' (Default)' : ''}</option>`).join('')}`;
+  return expenseBankOptionsHtml(selectedValue, '-- Use overall bank setting --');
 }
 
 function expenseScanCardOptionsHtml(selectedValue, includeOverallOption = false) {
@@ -21437,7 +21457,7 @@ function renderSocietiesPage() {
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Member</th><th>Month</th><th style="text-align:right">Amount</th><th>Paid On</th><th>Requested</th><th>Status</th><th>Notes</th><th class="td-m">Actions</th></tr></thead>
+            <thead><tr><th>Member</th><th>Month</th><th style="text-align:right">Amount</th><th>Paid On</th><th>Requested</th><th>Status</th><th>Notes</th><th>Payment Screenshot</th><th class="td-m">Actions</th></tr></thead>
             <tbody>
               ${filteredPaymentRequests.length ? filteredPaymentRequests.map((request) => {
                 const member = allMembers.find((item) => String(item.id) === String(request.member_id)) || {};
@@ -21463,6 +21483,9 @@ function renderSocietiesPage() {
                       <div style="font-size:13px;color:var(--t2)">${escHtml(request.member_note || '—')}</div>
                       ${request.review_note ? `<div style="font-size:12px;color:var(--t3);margin-top:4px">Review: ${escHtml(request.review_note)}</div>` : ''}
                     </td>
+                    <td>${request.has_payment_screenshot
+                      ? `<a class="society-attachment-link" href="/api/societies/payment-requests/${Number(request.id)}/screenshot" target="_blank" rel="noopener">View screenshot</a>`
+                      : `<span style="font-size:12px;color:var(--t3)">No screenshot</span>`}</td>
                     <td style="white-space:nowrap">
                       ${status === 'pending'
                         ? `
@@ -21472,7 +21495,7 @@ function renderSocietiesPage() {
                         : `<span style="font-size:12px;color:var(--t3)">${status === 'approved' ? 'Approved' : 'Rejected'}</span>`}
                     </td>
                   </tr>`;
-              }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--t3)">No member payment requests match the current filters.</td></tr>'}
+              }).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--t3)">No member payment requests match the current filters.</td></tr>'}
             </tbody>
           </table>
         </div>

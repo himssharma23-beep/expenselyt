@@ -16,6 +16,8 @@
     requestAmount: '',
     requestPaidOn: '',
     requestNote: '',
+    requestScreenshot: null,
+    requestError: '',
     submittingRequest: false,
     dashboardTab: 'history',
     electionSelections: {},
@@ -162,17 +164,23 @@
   }
 
   async function publicApi(url, options) {
+    const body = options?.body;
+    const multipart = body instanceof FormData;
     const response = await fetch(url, {
       method: options?.method || 'GET',
       headers: {
-        'Content-Type': 'application/json',
+        ...(multipart ? {} : { 'Content-Type': 'application/json' }),
         ...(options?.headers || {}),
       },
-      body: options?.body ? JSON.stringify(options.body) : undefined,
+      body: multipart ? body : body ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data?.error || 'Request failed');
+    if (!response.ok) {
+      throw new Error(data?.error || (multipart && response.status === 413
+        ? 'The screenshot is too large to upload. Choose a smaller image.'
+        : 'Request failed'));
+    }
     return data;
   }
 
@@ -238,7 +246,7 @@
   async function switchDashboardMember(memberId) {
     const nextMemberId = Number(memberId || 0);
     const currentMemberId = Number(state.dashboard?.member?.id || 0);
-    if (!(nextMemberId > 0) || nextMemberId === currentMemberId || switchingDashboardMember) return;
+    if (!(nextMemberId > 0) || nextMemberId === currentMemberId || switchingDashboardMember || state.submittingRequest) return;
     switchingDashboardMember = true;
     try {
       const result = await publicApi('/api/public/society-portal/switch-member', {
@@ -253,6 +261,8 @@
       state.requestAmount = '';
       state.requestPaidOn = '';
       state.requestNote = '';
+      state.requestScreenshot = null;
+      state.requestError = '';
       syncRequestForm(state.dashboard);
       showNotice('Switched to the selected house.', 'success');
       render();
@@ -294,13 +304,18 @@
     state.requestAmount = '';
     state.requestPaidOn = '';
     state.requestNote = '';
+    state.requestScreenshot = null;
+    state.requestError = '';
     syncRequestForm(state.dashboard);
     state.requestModalOpen = true;
     render();
   }
 
   function closeRequestModal() {
+    if (state.submittingRequest) return;
     state.requestModalOpen = false;
+    state.requestScreenshot = null;
+    state.requestError = '';
     render();
   }
 
@@ -460,38 +475,38 @@
     if (state.submittingRequest) return;
     const monthKey = String(state.selectedRequestMonth || '').trim();
     const amount = Number(state.requestAmount || 0);
-    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
-      showNotice('Select a valid month.', 'error');
+    const screenshot = state.requestScreenshot;
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) state.requestError = 'Select a valid month.';
+    else if (!Number.isFinite(amount) || amount <= 0) state.requestError = 'Enter a valid amount.';
+    else if (!screenshot?.size) state.requestError = 'Attach a payment screenshot.';
+    else if (screenshot.size > 5 * 1024 * 1024) state.requestError = 'Payment screenshot must be 5 MB or smaller.';
+    else state.requestError = '';
+    if (state.requestError) {
+      render();
       return;
     }
-    if (!(amount > 0)) {
-      showNotice('Enter a valid amount.', 'error');
-      return;
-    }
+    const body = new FormData();
+    body.append('month_key', monthKey);
+    body.append('requested_amount', String(amount));
+    body.append('requested_paid_on', state.requestPaidOn || '');
+    body.append('member_note', state.requestNote || '');
+    body.append('payment_screenshot', screenshot);
     state.submittingRequest = true;
     render();
     try {
-      const result = await publicApi('/api/public/society-portal/payment-requests', {
-        method: 'POST',
-        body: {
-          month_key: monthKey,
-          requested_amount: amount,
-          requested_paid_on: state.requestPaidOn || '',
-          member_note: state.requestNote || '',
-        },
-      });
+      const result = await publicApi('/api/public/society-portal/payment-requests', { method: 'POST', body });
       state.dashboard = result.dashboard || state.dashboard;
       state.submittingRequest = false;
       state.requestNote = '';
       state.requestAmount = '';
+      state.requestScreenshot = null;
       state.requestModalOpen = false;
       if (state.dashboard) syncRequestForm(state.dashboard);
-      render();
       showNotice('Payment request sent to the admin for approval.', 'success');
     } catch (err) {
       state.submittingRequest = false;
+      state.requestError = err.message || 'Could not send payment request.';
       render();
-      showNotice(err.message || 'Could not send payment request.', 'error');
     }
   }
 
@@ -501,6 +516,8 @@
     } catch (_err) {}
     state.view = 'login';
     state.dashboard = null;
+    state.requestScreenshot = null;
+    state.requestError = '';
     state.otp = ['', '', '', '', '', ''];
     state.notice = '';
     state.noticeType = '';
@@ -631,6 +648,13 @@
         state.requestNote = event.target.value;
       });
     }
+
+    document.getElementById('spRequestScreenshot')?.addEventListener('change', (event) => {
+      state.requestScreenshot = event.target.files[0] || null;
+      state.requestError = '';
+      document.getElementById('spRequestScreenshotName').textContent = state.requestScreenshot?.name || '';
+      document.getElementById('spRequestError')?.remove();
+    });
 
     const requestBtn = document.getElementById('spSubmitRequestBtn');
     if (requestBtn) requestBtn.addEventListener('click', submitPaymentRequest);
@@ -1124,13 +1148,13 @@
 
     const requestModal = state.requestModalOpen ? `
       <div class="sp-modal-backdrop">
-        <div class="sp-modal-card">
+        <div class="sp-modal-card sp-payment-request-modal" role="dialog" aria-modal="true" aria-labelledby="spRequestTitle">
           <div class="sp-modal-head">
             <div>
-              <div class="sp-row-title">Request I Paid</div>
+              <div id="spRequestTitle" class="sp-row-title">Request I Paid</div>
               <div class="sp-row-sub">Notify the admin after you pay. It will stay pending until approved.</div>
             </div>
-            <button type="button" class="sp-modal-close" id="spRequestModalClose" aria-label="Close">&times;</button>
+            <button type="button" class="sp-modal-close" id="spRequestModalClose" aria-label="Close" ${state.submittingRequest ? 'disabled' : ''}>&times;</button>
           </div>
           <div class="sp-pay-grid compact">
             <label class="sp-input-label">Month
@@ -1154,9 +1178,15 @@
           <label class="sp-input-label">Note
             <textarea id="spRequestNote" class="sp-pay-textarea compact" placeholder="Optional payment note">${esc(state.requestNote || '')}</textarea>
           </label>
+          <label class="sp-input-label">Payment screenshot (required)
+            <input id="spRequestScreenshot" class="sp-pay-input" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-describedby="spRequestScreenshotHint spRequestScreenshotName" required ${state.submittingRequest ? 'disabled' : ''}>
+            <span id="spRequestScreenshotHint" class="sp-row-sub">PNG, JPEG, or WebP up to 5 MB.</span>
+            <span id="spRequestScreenshotName" class="sp-row-sub">${esc(state.requestScreenshot?.name || '')}</span>
+          </label>
+          ${state.requestError ? `<div id="spRequestError" class="sp-notice error" role="alert">${esc(state.requestError)}</div>` : ''}
           <div class="sp-modal-actions">
             <button id="spSubmitRequestBtn" class="sp-pill-btn" type="button" ${state.submittingRequest ? 'disabled' : ''}>${state.submittingRequest ? 'Sending request...' : 'Send Request'}</button>
-            <button id="spRequestModalCancel" class="sp-outline-btn" type="button">Cancel</button>
+            <button id="spRequestModalCancel" class="sp-outline-btn" type="button" ${state.submittingRequest ? 'disabled' : ''}>Cancel</button>
           </div>
         </div>
       </div>` : '';
