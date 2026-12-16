@@ -1040,7 +1040,6 @@ function resetExpenseVoiceFill(context = 'expense') {
   clearExpenseVoiceBatch();
   _expenseVoiceBusy = false;
   if (context === 'trip') {
-    if (document.getElementById('tripExpenseType')) document.getElementById('tripExpenseType').value = '';
     if (document.getElementById('tripExpenseDate')) document.getElementById('tripExpenseDate').value = todayStr();
     if (document.getElementById('tripExpenseDetails')) document.getElementById('tripExpenseDetails').value = '';
     if (document.getElementById('tripExpenseQty')) document.getElementById('tripExpenseQty').value = '1';
@@ -1239,11 +1238,9 @@ function applyExpenseVoiceSuggestion(suggestion) {
 
 function applyTripVoiceSuggestion(suggestion) {
   const details = String(suggestion?.item_name || suggestion?.merchant || '').trim();
-  const category = String(suggestion?.category || '').trim();
   const amount = Number(suggestion?.amount || 0);
   const date = String(suggestion?.purchase_date || '').slice(0, 10);
   if (details && document.getElementById('tripExpenseDetails')) document.getElementById('tripExpenseDetails').value = details;
-  if (category && document.getElementById('tripExpenseType')) document.getElementById('tripExpenseType').value = category;
   if (date && document.getElementById('tripExpenseDate')) document.getElementById('tripExpenseDate').value = date;
   if (amount > 0) {
     if (document.getElementById('tripExpenseOrigAmount')) document.getElementById('tripExpenseOrigAmount').value = String(Math.round(amount * 100) / 100);
@@ -6205,8 +6202,6 @@ function tripExpenseSetEntryKind(kind) {
   _tripExpIsSettlement = kind === 'settlement';
   const saveButton = document.getElementById('tripExpenseSave');
   if (saveButton) saveButton.textContent = _tripExpIsSettlement ? 'Save payment' : 'Save expense';
-  const expenseTypeRow = document.getElementById('tripExpenseTypeRow');
-  if (expenseTypeRow) expenseTypeRow.style.display = _tripExpIsSettlement ? 'none' : '';
   const expenseDetailsRow = document.getElementById('tripExpenseDetailsRow');
   if (expenseDetailsRow) expenseDetailsRow.style.display = _tripExpIsSettlement ? 'none' : '';
   const settlementDetailsRow = document.getElementById('tripSettlementDetailsRow');
@@ -6612,11 +6607,11 @@ function tripHandleAmountChange() {
   const originalAmountInput = document.getElementById('tripExpenseOrigAmount');
   const rateInput = document.getElementById('tripExpenseConversionRateView');
   if (originalCurrencyInput && originalAmountInput) {
-    if ((originalCurrencyInput.value || defaultCurrencyCode) === defaultCurrencyCode) {
+    if (!tripSavedConversion && (originalCurrencyInput.value || defaultCurrencyCode) === defaultCurrencyCode) {
       if (rateInput) rateInput.value = formatTripCurrencyHint(defaultCurrencyCode);
       if (totalInput) originalAmountInput.value = totalInput.value || '';
     } else if (rateInput) {
-      rateInput.value = formatTripCurrencyHint(originalCurrencyInput.value || defaultCurrencyCode);
+      rateInput.value = formatTripCurrencyHintWithRate(originalCurrencyInput.value, getTripExpenseEffectiveRate(originalCurrencyInput.value));
     }
   }
   const people = _tripSelectedPeople();
@@ -7458,7 +7453,6 @@ const TRIP_STATUS_OPTIONS = [
 ];
 const TRIP_CATEGORY_OPTIONS = ['Office Trip', 'Personal Trip', 'Family Trip'];
 const TRIP_TRANSPORT_OPTIONS = ['Car', 'Bike', 'Bus', 'Train', 'Flight', 'Cab', 'Mixed', 'Other'];
-const TRIP_EXPENSE_TYPES = ['Travel', 'Stay', 'Food', 'Shopping', 'Tickets', 'Fuel', 'Tolls', 'Other'];
 const TRIP_GROUP_ORDER_STORAGE_KEY = 'expense-lite.trip-group-order.v1';
 const TRIP_GROUP_COLLAPSE_STORAGE_KEY = 'expense-lite.trip-group-collapse.v1';
 const TRIP_GROUP_SORT_STORAGE_KEY = 'expense-lite.trip-group-sort.v1';
@@ -7698,10 +7692,6 @@ function tripOptionsHtml(options = [], selected = '', includeAll = false, allLab
     list.push(`<option value="${escHtml(value)}" ${String(selected) === String(value) ? 'selected' : ''}>${escHtml(label)}</option>`);
   }
   return list.join('');
-}
-
-function tripExpenseTypeDatalist(selected = '') {
-  return TRIP_EXPENSE_TYPES.map((type) => `<option value="${escHtml(type)}" ${selected === type ? 'selected' : ''}></option>`).join('');
 }
 
 function tripFilteredRows(ignoreStatus = false) {
@@ -8291,6 +8281,10 @@ async function showTripModal(tripId = null, duplicate = false) {
       <label class="fl">Total Distance
         <input class="fi" id="tripDistance" type="number" min="0" step="0.01" placeholder="800" value="${trip?.total_distance ?? ''}">
       </label>
+      <label class="fl full" style="display:flex;align-items:center;gap:8px">
+        <input type="checkbox" id="tripShowPaymentMode" ${trip?.show_payment_mode !== false ? 'checked' : ''}>
+        Show payment mode on expenses
+      </label>
       <label class="fl full">Members
         <textarea class="fi" id="tripMembers" rows="4" placeholder="One name per line or comma separated">${escHtml(memberValue)}</textarea>
       </label>
@@ -8315,6 +8309,7 @@ async function saveTripModal(tripId = null) {
     category: document.getElementById('tripCategory')?.value.trim() || null,
     transport_mode: document.getElementById('tripTransportMode')?.value.trim() || null,
     total_distance: document.getElementById('tripDistance')?.value || null,
+    show_payment_mode: document.getElementById('tripShowPaymentMode').checked,
     members: tripParseMembersInput(document.getElementById('tripMembers')?.value).map(name => {
       const existing = _tripModalExistingMembers.find(member => String(member.member_name).trim().toLowerCase() === name.toLowerCase());
       return existing ? { ...existing, member_name: name } : name;
@@ -8489,25 +8484,27 @@ function getTripCurrencyMeta(currencyCode) {
 }
 
 function formatTripCurrencyHint(currencyCode) {
-  return formatTripCurrencyHintWithRate(currencyCode, getTripCurrencyMeta(currencyCode)?.conversion_rate_to_default || 0);
+  return formatTripCurrencyHintWithRate(currencyCode, getTripExpenseEffectiveRate(currencyCode));
 }
 
 function formatTripCurrencyHintWithRate(currencyCode, rateOverride) {
   const defaultCurrencyCode = _currentUser?.currency_code || 'INR';
-  const meta = getTripCurrencyMeta(currencyCode);
-  const rate = parseFloat(rateOverride || meta?.conversion_rate_to_default || 0);
+  const rate = Number(rateOverride);
   if (!Number.isFinite(rate) || rate <= 0) return '';
   if (String(currencyCode || defaultCurrencyCode).toUpperCase() === defaultCurrencyCode.toUpperCase()) {
     return `Saved in ${defaultCurrencyCode}.`;
   }
-  return `1 ${meta.currency_code} = ${String(rate.toFixed(6)).replace(/\.?0+$/, '')} ${defaultCurrencyCode}`;
+  return `1 ${currencyCode} = ${String(rate.toFixed(6)).replace(/\.?0+$/, '')} ${defaultCurrencyCode}`;
 }
 
+let tripSavedConversion = null;
 function getTripExpenseEffectiveRate(currencyCode) {
+  if (tripSavedConversion) return tripSavedConversion.rate;
   const defaultCurrencyCode = _currentUser?.currency_code || 'INR';
   const selectedCurrency = String(currencyCode || defaultCurrencyCode).toUpperCase();
   if (selectedCurrency === defaultCurrencyCode.toUpperCase()) return 1;
-  return parseFloat(getTripCurrencyMeta(selectedCurrency)?.conversion_rate_to_default || 0);
+  const meta = getTripCurrencyMeta(selectedCurrency);
+  return meta.currency_code === selectedCurrency ? Number(meta.conversion_rate_to_default) : 0;
 }
 
 function tripExpenseBankOptionsHtml(selectedValue = '') {
@@ -8549,34 +8546,27 @@ function recalcTripExpenseConvertedTotal() {
   if (!currencyInput || !originalAmountInput || !totalInput) return;
   const originalCurrencyCode = currencyInput.value || defaultCurrencyCode;
   const originalAmountRaw = originalAmountInput.value;
-  const originalAmount = parseFloat(originalAmountRaw || 0);
   const conversionRate = getTripExpenseEffectiveRate(originalCurrencyCode);
   if (rateWrap) rateWrap.style.display = originalCurrencyCode === defaultCurrencyCode ? 'none' : '';
   if (rateInput) rateInput.value = formatTripCurrencyHintWithRate(originalCurrencyCode, conversionRate);
-  if (originalAmountRaw === '') {
-    totalInput.value = '';
-    return;
-  }
-  if (originalCurrencyCode === defaultCurrencyCode) {
-    totalInput.value = (Math.round(originalAmount * 100) / 100).toFixed(2);
-    return;
-  }
-  if (conversionRate > 0) {
-    totalInput.value = (Math.round(originalAmount * conversionRate * 100) / 100).toFixed(2);
-  }
+  const total = tripConvertedAmount(originalAmountRaw, conversionRate, tripSavedConversion);
+  totalInput.value = total === '' ? '' : total.toFixed(2);
 }
 
 async function showTripExpenseModal(expenseId = null) {
   if (!_tripDetail) return;
   cleanupExpenseVoiceCapture();
   _expenseVoiceBusy = false;
-  await ensureTripCurrenciesLoaded();
-  if (!_bankAccounts.length) {
+  if (!expenseId) await ensureTripCurrenciesLoaded(true);
+  const showPaymentMode = _tripDetail.show_payment_mode !== false;
+  if (showPaymentMode && !_bankAccounts.length) {
     const banksData = await api('/api/banks');
     _bankAccounts = banksData?.accounts || [];
   }
-  await getCcCardsForForm();
+  if (showPaymentMode) await getCcCardsForForm();
   const expense = expenseId ? _findTripExpenseById(expenseId) : null;
+  if (expenseId && !expense) return;
+  tripSavedConversion = expense ? savedTripConversion(expense) : null;
   const defaultCurrencyCode = _currentUser?.currency_code || 'INR';
   const originalCurrencyCode = expense?.original_currency_code || defaultCurrencyCode;
   const originalAmount = expense?.original_amount ?? expense?.amount ?? '';
@@ -8589,19 +8579,8 @@ async function showTripExpenseModal(expenseId = null) {
   const displayUnitPrice = derivedUnitPrice != null
     ? derivedUnitPrice
     : (expense?.unit_price ?? expense?.amount ?? '');
-  const convertedTotal = originalAmount !== ''
-    ? (() => {
-        const rate = currentConversionRate;
-        if (String(originalCurrencyCode).toUpperCase() === defaultCurrencyCode.toUpperCase()) {
-          return Math.round(Number(originalAmount) * 100) / 100;
-        }
-        if (Number.isFinite(rate) && rate > 0) {
-          return Math.round(Number(originalAmount) * rate * 100) / 100;
-        }
-        return expense?.amount ?? '';
-      })()
-    : (expense?.amount ?? '');
-  const currencyOptions = (Array.isArray(_tripCurrencies) && _tripCurrencies.length ? _tripCurrencies : [{ currency_code: defaultCurrencyCode }])
+  const convertedTotal = expense?.amount ?? '';
+  const currencyOptions = expense ? [originalCurrencyCode] : (_tripCurrencies?.length ? _tripCurrencies : [{ currency_code: defaultCurrencyCode }])
     .map((item) => String(item.currency_code || '').toUpperCase())
     .filter((code, index, arr) => code && arr.indexOf(code) === index);
   const members = _tripDetail.members || [];
@@ -8645,11 +8624,7 @@ async function showTripExpenseModal(expenseId = null) {
   openModal(expense ? 'Edit Trip Expense' : 'Add Trip Expense', `
     ${renderExpenseVoiceCard('trip')}
     <div class="fg">
-      <label class="fl" id="tripExpenseTypeRow">Expense Type *
-        <input class="fi" id="tripExpenseType" list="tripExpenseTypeList" placeholder="Travel, Stay, Food..." value="${escHtml(expense?.expense_type || '')}">
-        <datalist id="tripExpenseTypeList">${tripExpenseTypeDatalist(expense?.expense_type || '')}</datalist>
-      </label>
-      <label class="fl">Expense Date *
+      <label class="fl full">Expense Date *
         <input class="fi" type="date" id="tripExpenseDate" value="${normalizeInputDate(expense?.expense_date) || todayStr()}">
       </label>
       <label class="fl full" id="tripExpenseDetailsRow">Details *
@@ -8668,7 +8643,7 @@ async function showTripExpenseModal(expenseId = null) {
         <input class="fi" id="tripExpenseAmount" type="number" min="0" step="0.01" value="${convertedTotal}" readonly>
       </label>
       <label class="fl">Original Currency
-        <select class="fi" id="tripExpenseOrigCurrency" onchange="tripExpenseCurrencyChanged()">
+        <select class="fi" id="tripExpenseOrigCurrency" ${expense ? 'disabled' : ''} onchange="tripExpenseCurrencyChanged()">
           ${currencyOptions.map((code) => `<option value="${code}" ${code === originalCurrencyCode ? 'selected' : ''}>${code}</option>`).join('')}
         </select>
       </label>
@@ -8686,7 +8661,7 @@ async function showTripExpenseModal(expenseId = null) {
           }).join('')}
         </select>
       </label>
-      <div class="full" id="tripExpenseLedgerSection" style="${_tripExpIsSettlement ? 'display:none' : ''};margin-top:2px;padding:14px;border:1px solid var(--border);border-radius:14px;background:#f8fbf9">
+      ${showPaymentMode ? `<div class="full" id="tripExpenseLedgerSection" style="${_tripExpIsSettlement ? 'display:none' : ''};margin-top:2px;padding:14px;border:1px solid var(--border);border-radius:14px;background:#f8fbf9">
         <div class="fg">
           <label class="fl">Payment Mode
             <select class="fi" id="tripExpensePaymentMode" onchange="tripExpenseToggleLedgerFields()">
@@ -8709,7 +8684,7 @@ async function showTripExpenseModal(expenseId = null) {
             </div>
           </div>
         </div>
-      </div>
+      </div>` : ''}
       <label class="fl full">Entry Type
         <div style="display:flex;flex-wrap:wrap;gap:8px">
           <button type="button" class="chip trip-entry-kind-chip ${_tripExpIsSettlement ? '' : 'active'}" data-entry-kind="expense" onclick="tripExpenseSetEntryKind('expense')">Expense</button>
@@ -8772,11 +8747,6 @@ function tripExpenseChangePaidBy(key) {
 
 async function saveTripExpenseModal(expenseId = null) {
   if (!_selectedTripId) return;
-  if (!_tripExpIsSettlement && /^settlement$/i.test(document.getElementById('tripExpenseType')?.value.trim() || '')) {
-    tripExpenseSetEntryKind('settlement');
-    toast('Settlement is a payment. Review the sender and receiving member, then save payment.', 'warning');
-    return;
-  }
   const amountValue = document.getElementById('tripExpenseAmount')?.value || null;
   const members = _tripDetail?.members || [];
   const payer = members.find((member) => String(_memberKey(member)) === String(_tripExpPaidBy));
@@ -8815,7 +8785,7 @@ async function saveTripExpenseModal(expenseId = null) {
     shares = result.shares;
   }
   const body = {
-    expense_type: _tripExpIsSettlement ? 'Settlement' : document.getElementById('tripExpenseType')?.value.trim(),
+    expense_type: _tripExpIsSettlement ? 'Settlement' : undefined,
     details: _tripExpIsSettlement ? 'Settlement' : document.getElementById('tripExpenseDetails')?.value.trim(),
     expense_date: document.getElementById('tripExpenseDate')?.value,
     quantity: document.getElementById('tripExpenseQty')?.value || null,
@@ -8849,8 +8819,8 @@ async function saveTripExpenseModal(expenseId = null) {
       return;
     }
   }
-  if (!_tripExpIsSettlement && (!body.expense_type || !body.details)) {
-    toast('Expense type and details are required', 'warning');
+  if (!_tripExpIsSettlement && !body.details) {
+    toast('Expense details are required', 'warning');
     return;
   }
   if (!body.expense_date) {

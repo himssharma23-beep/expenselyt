@@ -24,22 +24,62 @@ for (const platform of ['web', 'mobile']) {
   const functions = functionsFrom(platform === 'web'
     ? path.resolve(__dirname, '../public/js/app.js')
     : path.join(mobileRoot, 'src/screens/TripsScreen.js'));
+  test(`${platform}: only new expenses use the current rate`, () => {
+    const helpers = require('../public/js/trip-expense-currency');
+    const saved = helpers.savedTripConversion({ original_amount: 10000, amount: 825000.01, conversion_rate: 82.5 });
+    const live = { currency_code: 'USD', conversion_rate_to_default: 90 };
+    const user = { currency_code: 'INR' };
+    const context = vm.createContext({ ...helpers });
+    if (platform === 'web') {
+      const fields = { tripExpenseOrigCurrency: { value: 'USD' }, tripExpenseOrigAmount: { value: '10000' },
+        tripExpenseAmount: {}, tripExpenseConversionRateView: {} };
+      Object.assign(context, { document: { getElementById: key => fields[key] }, _currentUser: user,
+        getTripCurrencyMeta: () => live, tripSavedConversion: saved });
+      for (const name of ['getTripExpenseEffectiveRate','formatTripCurrencyHintWithRate','recalcTripExpenseConvertedTotal'])
+        vm.runInContext(functions[name], context);
+      context.recalcTripExpenseConvertedTotal();
+      assert.equal(fields.tripExpenseAmount.value, '825000.01');
+      assert.equal(fields.tripExpenseConversionRateView.value, '1 USD = 82.5 INR');
+      fields.tripExpenseOrigAmount.value = '20';
+      context.recalcTripExpenseConvertedTotal();
+      assert.equal(fields.tripExpenseAmount.value, '1650.00');
+      context.tripSavedConversion = null;
+      context.recalcTripExpenseConvertedTotal();
+      assert.equal(fields.tripExpenseAmount.value, '1800.00');
+    } else {
+      let draft = { id: 99, original_currency_code: 'USD', conversion_rate: '82.5', savedConversion: saved };
+      Object.assign(context, { currentUser: user, getTripCurrencyMeta: () => live, setExpenseModal: fn => { draft = fn(draft); } });
+      vm.runInContext(functions.handleOriginalAmountChange, context);
+      vm.runInContext(functions.handleOriginalCurrencyChange, context);
+      context.handleOriginalAmountChange('10000');
+      assert.equal(draft.amount, '825000.01');
+      context.handleOriginalAmountChange('20');
+      assert.equal(draft.amount, '1650');
+      draft = { id: null, original_amount: '20' };
+      context.handleOriginalCurrencyChange('USD');
+      assert.equal(draft.amount, '1800');
+    }
+    assert.equal(helpers.savedTripConversion({ original_amount: 10, amount: 825 }).rate, 82.5);
+  });
+
   for (const scenario of [
-    { name: 'review new Settlement expense', review: true, editing: false, type: '  Settlement ', details: 'Settlement' },
-    { name: 'review existing Settlement expense', review: true, editing: true, type: '  Settlement ', details: 'Settlement' },
-    { name: 'select settlement with blank expense fields', review: false, editing: false, type: '', details: '' },
-    { name: 'select settlement with existing expense fields', review: false, editing: true, type: 'Travel', details: 'Taxi' },
+    { name: 'new expense without type', expense: true, editing: false, details: 'Flight' },
+    { name: 'edited expense without type', expense: true, editing: true, details: 'Taxi' },
+    { name: 'select settlement with blank expense fields', editing: false, details: '' },
+    { name: 'select settlement with existing expense fields', editing: true, details: 'Taxi' },
   ]) test(`${platform}: ${scenario.name}`, async () => {
-    const { review, editing, type, details } = scenario;
+    const { expense, editing, details } = scenario;
+    const preview = { valid: true, shares: [{ key: "m10", name: "Deepak", share: 1255 }] };
     const payloads = [], notices = [];
     const members = [{ id: 10, member_name: 'Deepak' }, { id: 20, member_name: 'Himanshu' }];
     const context = vm.createContext({
       console, Set, Number, parseFloat, parseInt,
-      computeShares: () => { throw Error('Payment must not calculate expense shares'); },
+      computeShares: () => { assert.ok(expense); return preview; }, _tripExpValues: {},
+      splitPreview: preview, splitMode: 'equal', paymentSourceMode: 'none',
     });
     const persist = async (url, options) => { payloads.push({ url, body: options.body || options }); return { success: true }; };
     if (platform === 'web') {
-      const fields = Object.fromEntries(Object.entries({ tripExpenseType: type, tripExpenseAmount: '1255', tripExpenseOrigAmount: '1255', tripExpensePrice: '1255', tripExpenseQty: '1', tripExpenseDetails: details, tripExpenseDate: '2026-11-13', tripExpenseOrigCurrency: 'INR', tripExpenseSave: '', tripExpenseTypeRow: '', tripExpenseDetailsRow: '', tripSettlementDetailsRow: '' }).map(([key, value]) => [key, { value, style: {} }]));
+      const fields = Object.fromEntries(Object.entries({ tripExpenseAmount: '1255', tripExpenseOrigAmount: '1255', tripExpensePrice: '1255', tripExpenseQty: '1', tripExpenseDetails: details, tripExpenseDate: '2026-11-13', tripExpenseOrigCurrency: 'INR', tripExpenseSave: '', tripExpenseDetailsRow: '', tripSettlementDetailsRow: '' }).map(([key, value]) => [key, { value, style: {} }]));
       Object.assign(context, {
         document: { getElementById: key => fields[key] || null, querySelectorAll: () => [] },
         _selectedTripId: 1, _tripDetail: { members }, _tripExpIsSettlement: false,
@@ -52,29 +92,29 @@ for (const platform of ['web', 'mobile']) {
       });
       vm.runInContext(functions.tripExpenseSetEntryKind, context);
       vm.runInContext(functions.saveTripExpenseModal, context);
-      if (review) await context.saveTripExpenseModal(editing ? 99 : null);
-      else context.tripExpenseSetEntryKind('settlement');
-      assert.equal(payloads.length, 0);
-      assert.equal(context._tripExpIsSettlement, true);
-      assert.deepEqual([...context._tripExpSel], ['m20']);
-      assert.equal(fields.tripExpenseSave.textContent, 'Save payment');
-      assert.equal(fields.tripExpenseAmount.value, '1255');
-      assert.equal(fields.tripExpenseTypeRow.style.display, 'none');
-      assert.equal(fields.tripExpenseDetailsRow.style.display, 'none');
-      assert.equal(fields.tripSettlementDetailsRow.style.display, '');
-      if (!review && !editing) {
-        const date = fields.tripExpenseDate.value;
-        fields.tripExpenseDate.value = '';
-        await context.saveTripExpenseModal();
-        assert.deepEqual(notices, ['Date is required']);
+      if (!expense) {
+        context.tripExpenseSetEntryKind('settlement');
         assert.equal(payloads.length, 0);
-        notices.length = 0;
-        fields.tripExpenseDate.value = date;
+        assert.equal(context._tripExpIsSettlement, true);
+        assert.deepEqual([...context._tripExpSel], ['m20']);
+        assert.equal(fields.tripExpenseSave.textContent, 'Save payment');
+        assert.equal(fields.tripExpenseAmount.value, '1255');
+        assert.equal(fields.tripExpenseDetailsRow.style.display, 'none');
+        assert.equal(fields.tripSettlementDetailsRow.style.display, '');
+        if (!editing) {
+          const date = fields.tripExpenseDate.value;
+          fields.tripExpenseDate.value = '';
+          await context.saveTripExpenseModal();
+          assert.deepEqual(notices, ['Date is required']);
+          assert.equal(payloads.length, 0);
+          notices.length = 0;
+          fields.tripExpenseDate.value = date;
+        }
       }
       await context.saveTripExpenseModal(editing ? 99 : null);
     } else {
       Object.assign(context, {
-        selectedTrip: { id: 1 }, expenseModal: { id: editing ? 99 : null, expense_type: type, amount: '1255', details, expense_date: '2026-11-13' },
+        selectedTrip: { id: 1 }, expenseModal: { id: editing ? 99 : null, amount: '1255', details, expense_date: '2026-11-13' },
         isSettlementEntry: false, selectedMembers: ['m20', 'm10', 'm30'], paidBy: 'm10', editorTripMembers: members,
         num: Number, memberKey: m => 'm' + m.id, currentUser: { currency_code: 'INR' },
         peopleForKeys: keys => keys.map(key => ({ key, name: 'Himanshu' })),
@@ -88,18 +128,25 @@ for (const platform of ['web', 'mobile']) {
       });
       vm.runInContext(functions.changeEntryType, context);
       vm.runInContext(functions.saveExpense, context);
-      if (review) await context.saveExpense();
-      else context.changeEntryType(true);
-      assert.equal(payloads.length, 0);
-      assert.equal(context.isSettlementEntry, true);
-      assert.deepEqual(context.selectedMembers, ['m20']);
+      if (!expense) {
+        context.changeEntryType(true);
+        assert.equal(payloads.length, 0);
+        assert.equal(context.isSettlementEntry, true);
+        assert.deepEqual(context.selectedMembers, ['m20']);
+      }
       await context.saveExpense();
     }
-    if (review) assert.match(notices[0], /receiving member/);
-    else assert.ok(notices.every(message => message === 'Payment added' || message === 'Payment updated'));
+    if (!expense) assert.ok(notices.every(message => message === 'Payment added' || message === 'Payment updated'));
     assert.equal(payloads.length, 1);
     const { body, url } = payloads[0];
     assert.equal(url, `/api/trips/1/expenses${editing ? '/99' : ''}`);
+    if (expense) {
+      assert.equal(body.details, details);
+      assert.equal(body.split_mode, 'equal');
+      assert.equal(body.expense_type, undefined);
+      assert.equal(Number(body.amount), 1255);
+      return;
+    }
     assert.equal(body.split_mode, 'settlement');
     assert.equal(body.expense_type, 'Settlement');
     assert.equal(body.details, 'Settlement');
@@ -114,7 +161,7 @@ for (const platform of ['web', 'mobile']) {
   });
 }
 
-test('trip expense API defaults omitted settlement labels on create and update', async () => {
+test('trip API accepts details without type, defaults settlement labels and protects booked currency on update', async () => {
   const normalizers = functionsFrom(path.resolve(__dirname, '../db/postgres-core.js'));
   const routes = fs.readFileSync(path.resolve(__dirname, '../routes/api.js'), 'utf8');
   const saved = [];
@@ -124,6 +171,7 @@ test('trip expense API defaults omitted settlement labels on create and update',
     return 99;
   };
   const context = vm.createContext({
+    ...require('../public/js/trip-expense-currency'),
     getCoreDb: () => ({ addTripExpense: persist, updateTripExpense: persist }),
     router: {
       post: (_path, handler) => { handlers.post = handler; },
@@ -177,4 +225,19 @@ test('trip expense API defaults omitted settlement labels on create and update',
   await handlers.post({ ...req, body: { ...req.body, split_mode: 'equal' } }, res);
   assert.equal(res.statusCode, 400);
   assert.equal(saved.length, 2);
+  res.statusCode = 200;
+  const entry = { ...req.body, details: 'Taxi', split_mode: 'equal', splits: [] };
+  await handlers.post({ ...req, body: entry }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(saved.at(-1).expense_type, 'Other');
+
+  const locked = { ...entry, expense_type: 'Travel', original_currency_code: 'USD',
+    original_amount: '10000', amount: '825000.01', conversion_rate: '82.5' };
+  const stale = { ...entry, original_amount: 10000, amount: 900000, conversion_rate: 90 };
+  const edited = context.normalizeTripExpensePayload(stale, 'INR', locked);
+  assert.equal(edited.amount, 825000.01);
+  assert.equal(edited.conversion_rate, 82.5);
+  assert.equal(edited.expense_type, 'Travel');
+  assert.equal(edited.original_currency_code, 'USD');
+  assert.equal(context.normalizeTripExpensePayload({ ...stale, original_amount: 20 }, 'INR', locked).amount, 1650);
 });

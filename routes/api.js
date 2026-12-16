@@ -7803,6 +7803,7 @@ router.post('/live-split/trips/:id(\\d+)/add-to-expense', async (req, res) => {
     const result = await Promise.resolve(
       getCoreDb().addLiveSplitTripToExpense(req.session.userId, req.params.id, {
         expense_type: req.body?.expense_type,
+        category: req.body?.category,
       })
     );
     res.json({ success: true, ...result });
@@ -8071,7 +8072,7 @@ router.get('/trips', async (req, res) => {
 
 router.post('/trips', async (req, res) => {
   try {
-    const { destination, start_date, end_date, status, category, transport_mode, total_distance, notes, members } = req.body;
+    const { destination, start_date, end_date, status, category, transport_mode, show_payment_mode, total_distance, notes, members } = req.body;
     if (!destination || !start_date) return res.status(400).json({ error: 'Destination and start date required' });
     const id = await Promise.resolve(getCoreDb().createTrip(req.session.userId, {
       destination,
@@ -8080,6 +8081,7 @@ router.post('/trips', async (req, res) => {
       status,
       category,
       transport_mode,
+      show_payment_mode,
       total_distance,
       notes,
       members: members || [],
@@ -8161,7 +8163,7 @@ router.post('/trips/:id/expenses', async (req, res) => {
       card_discount_pct,
     } = req.body;
     const isSettlement = String(split_mode || '').trim().toLowerCase() === 'settlement';
-    if (!isSettlement && (!expense_type || !details)) return res.status(400).json({ error: 'Expense type and detail are required' });
+    if (!isSettlement && !details) return res.status(400).json({ error: 'Expense details are required' });
     const id = await Promise.resolve(getCoreDb().addTripExpense(req.session.userId, req.params.id, {
       expense_type,
       details,
@@ -11092,9 +11094,10 @@ router.delete('/cc/cycles/:id', (req, res) => {
 });
 router.post('/cc/cycles/:id/close', (req, res) => {
   try {
-    Promise.resolve(getBillingDb().closeCcCycle(req.session.userId, req.params.id, req.body.paid_amount, req.body.paid_date, req.body.bank_account_id)).then(() => {
+    const { paid_amount, paid_date, bank_account_id, expected_paid_amount } = req.body;
+    Promise.resolve(getBillingDb().closeCcCycle(req.session.userId, req.params.id, paid_amount, paid_date, bank_account_id, expected_paid_amount)).then(() => {
       res.json({ success: true });
-    }).catch((err) => { res.status(500).json({ error: err.message }); });
+    }).catch((err) => { res.status(err.statusCode || 500).json({ error: err.message }); });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

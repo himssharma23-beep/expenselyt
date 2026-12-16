@@ -1,6 +1,7 @@
 const { ensureLiveSplitCurrencySchema, liveSplitWriteCurrency } = require('./live-split-currency');
 const { normalizeSocietyBankDetails } = require('../utils/society-bank-details');
 const crypto = require('crypto');
+const { savedTripConversion, tripConvertedAmount } = require('../public/js/trip-expense-currency');
 const { bankEntryDate } = require('../utils/bank-entry-date');
 const { syncSourceBankPayment } = require('./source-bank-payment');
 const { query, withTransaction } = require('./postgres');
@@ -2603,6 +2604,7 @@ async function addLiveSplitTripToExpense(userId, tripId, data = {}) {
     const tripName = String(access.name || 'Live Split Trip').trim() || 'Live Split Trip';
     const purchaseDate = stats.latest_divide_date || access.end_date || access.start_date || new Date().toISOString().slice(0, 10);
     const isExtra = String(data?.expense_type || '').trim().toLowerCase() === 'extra';
+    const category = normalizeOptionalText(data.category, 80);
     const existingR = await client.query(
       `SELECT id
        FROM expenses
@@ -2618,14 +2620,14 @@ async function addLiveSplitTripToExpense(userId, tripId, data = {}) {
       await client.query(
         `UPDATE expenses
          SET item_name = $1,
-             category = $2,
+             category = COALESCE($2, category, 'Live Split Trip'),
              amount = $3,
              purchase_date = $4,
              is_extra = $5,
              updated_at = NOW(),
              updated_by = $6
           WHERE id = $7`,
-        [tripName, 'Live Split Trip', myShareAmount, purchaseDate, isExtra, uid, Number(existingR.rows[0].id)]
+        [tripName, category, myShareAmount, purchaseDate, isExtra, uid, Number(existingR.rows[0].id)]
       );
       return { id: Number(existingR.rows[0].id), total_amount: totalAmount, my_share_amount: myShareAmount, updated: true, is_extra: isExtra };
     }
@@ -2633,7 +2635,7 @@ async function addLiveSplitTripToExpense(userId, tripId, data = {}) {
       `INSERT INTO expenses (user_id, item_name, category, amount, purchase_date, is_extra, source, source_id, created_by, updated_by)
        VALUES ($1, $2, $3, $4, $5, $6, 'live_split_trip', $7, $1, $1)
        RETURNING id`,
-      [uid, tripName, 'Live Split Trip', myShareAmount, purchaseDate, isExtra, tid]
+      [uid, tripName, category || 'Live Split Trip', myShareAmount, purchaseDate, isExtra, tid]
     );
     return { id: Number(insertR.rows[0].id), total_amount: totalAmount, my_share_amount: myShareAmount, updated: false, is_extra: isExtra };
   });
@@ -3178,7 +3180,7 @@ async function addLiveSplitShareToExpense(userId, groupId, data = {}) {
     const amount = require('./live-split-finance').personalShare(group, splits, userId);
     if (!(amount > 0)) throw validationError('No personal share to add');
     const existing = (await client.query("SELECT id FROM expenses WHERE user_id = $1 AND source = 'live_split' AND source_id = $2 AND deleted_at IS NULL ORDER BY id LIMIT 1", [userId, groupId])).rows[0];
-    const id = existing?.id || await addExpense(userId, { item_name: group.details, amount,
+    const id = existing?.id || await addExpense(userId, { item_name: group.details, amount, category: data.category,
       purchase_date: formatDateOnlyValue(group.divide_date), is_extra: !!data.is_extra, source: 'live_split', source_id: groupId }, client);
     await syncGroupFinance(client, Number(groupId));
     return { id: Number(id), already_added: !!existing };
@@ -4992,9 +4994,35 @@ function mapTripExpenseRow(row) {
   };
 }
 
-function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR') {
+function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR', existing = null, showPaymentMode = true) {
+  if (!showPaymentMode) {
+    data = {
+      ...data,
+      bank_account_id: existing?.bank_account_id ?? null,
+      card_id: existing?.card_id ?? null,
+      card_discount_pct: existing?.card_discount_pct ?? 0,
+    };
+  }
   const splitMode = normalizeTripSplitModeValue(data.split_mode);
   const isSettlement = splitMode === 'settlement';
+  // Use the locked row for edits, including requests from older clients with fresh rates.
+  if (existing) {
+    const currency = existing.original_currency_code || userCurrencyCode;
+    const saved = savedTripConversion(existing);
+    const original = data.original_amount ?? (currency === userCurrencyCode ? data.amount : null) ?? saved.original;
+    const unchanged = Number(original) === saved.original;
+    data = {
+      ...data,
+      expense_type: data.expense_type || (isSettlement ? 'Settlement' : existing.split_mode === 'settlement' ? 'Other' : existing.expense_type),
+      original_currency_code: currency,
+      original_amount: original,
+      conversion_rate: saved.rate,
+      amount: tripConvertedAmount(original, saved.rate, saved),
+      quantity: data.quantity ?? existing.quantity,
+      unit_price: unchanged && Number(data.quantity ?? existing.quantity) === Number(existing.quantity)
+        ? existing.unit_price : data.unit_price,
+    };
+  }
   const detailInput = data.details || data.item_name;
   const details = normalizeText(
     isSettlement ? String(detailInput || '').trim() || 'Settlement' : detailInput,
@@ -5077,7 +5105,7 @@ function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR') {
     amount,
     original_currency_code: originalCurrencyCode,
     original_amount: originalAmount == null ? amount : originalAmount,
-    conversion_rate: originalCurrencyCode === defaultCurrencyCode
+    conversion_rate: existing?.conversion_rate > 0 ? Number(existing.conversion_rate) : originalCurrencyCode === defaultCurrencyCode
       ? 1
       : Math.round((conversionRate || 0) * 1000000) / 1000000,
     expense_date: expenseDate,
@@ -5125,12 +5153,28 @@ function normalizeTripItineraryPayload(data = {}) {
   };
 }
 
+let tripSettingsReady;
+function ensureTripSettingsSchema() {
+  if (!tripSettingsReady) {
+    tripSettingsReady = query('ALTER TABLE trips ADD COLUMN IF NOT EXISTS show_payment_mode BOOLEAN NOT NULL DEFAULT TRUE')
+      .catch(error => { tripSettingsReady = null; throw error; });
+  }
+  return tripSettingsReady;
+}
+
 async function _assertTripOwner(userId, tripId, client = { query }) {
   const tripR = await client.query('SELECT id FROM trips WHERE id = $1 AND user_id = $2 LIMIT 1', [tripId, userId]);
   if (!tripR.rows[0]) throw validationError('Trip not found');
 }
 
+async function getOwnedTripForExpense(client, userId, tripId) {
+  const result = await client.query('SELECT * FROM trips WHERE id = $1 AND user_id = $2 FOR SHARE', [tripId, userId]);
+  if (!result.rows[0]) throw validationError('Trip not found');
+  return result.rows[0];
+}
+
 async function createTrip(userId, data) {
+  await ensureTripSettingsSchema();
   return withTransaction(async (client) => {
     const destination = normalizeText(data.destination || data.name, 'Destination', 120);
     const startDate = normalizeDateValue(data.start_date, 'Start date');
@@ -5143,10 +5187,10 @@ async function createTrip(userId, data) {
     const notes = normalizeOptionalText(data.notes, 300);
     const members = normalizeTripMembers(data.members);
     const tripResult = await client.query(
-      `INSERT INTO trips (user_id, name, destination, start_date, end_date, status, category, transport_mode, total_distance, notes, updated_at)
-       VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+      `INSERT INTO trips (user_id, name, destination, start_date, end_date, status, category, transport_mode, total_distance, notes, show_payment_mode, updated_at)
+       VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
        RETURNING id`,
-      [userId, destination, startDate, endDate, status, category, transportMode, totalDistance, notes]
+      [userId, destination, startDate, endDate, status, category, transportMode, totalDistance, notes, data.show_payment_mode !== false]
     );
     const tripId = Number(tripResult.rows[0].id);
     for (const member of members) {
@@ -5486,6 +5530,7 @@ async function getTripById(userId, tripId) {
 }
 
 async function updateTrip(userId, id, data) {
+  await ensureTripSettingsSchema();
   await withTransaction(async (client) => {
     const currentR = await client.query('SELECT * FROM trips WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
     const current = currentR.rows[0];
@@ -5517,10 +5562,11 @@ async function updateTrip(userId, id, data) {
            category = $5,
            transport_mode = $6,
            total_distance = $7,
+           show_payment_mode = COALESCE($11, show_payment_mode),
            notes = $8,
            updated_at = NOW()
        WHERE id = $9 AND user_id = $10`,
-      [destination, startDate, endDate, status, category, transportMode, totalDistance, notes, id, userId]
+      [destination, startDate, endDate, status, category, transportMode, totalDistance, notes, id, userId, data.show_payment_mode ?? null]
     );
 
     if (data.members !== undefined) {
@@ -5643,10 +5689,10 @@ async function deleteTripItineraryItem(userId, itemId) {
 }
 
 async function addTripExpense(userId, tripId, data) {
-  await _assertTripOwner(userId, tripId);
   return withTransaction(async (client) => {
+    const trip = await getOwnedTripForExpense(client, userId, tripId);
     const userCurrencyCode = await getUserCurrencyCode(userId, client);
-    const payload = normalizeTripExpensePayload(data, userCurrencyCode);
+    const payload = normalizeTripExpensePayload(data, userCurrencyCode, null, trip.show_payment_mode);
     const expR = await client.query(
       `INSERT INTO trip_expenses (
          trip_id, paid_by_key, paid_by_name, details, amount, expense_date, split_mode,
@@ -5703,12 +5749,17 @@ async function updateTripExpense(userId, expenseId, data) {
   const expR = await query('SELECT * FROM trip_expenses WHERE id = $1 LIMIT 1', [expenseId]);
   let exp = expR.rows[0];
   if (!exp) throw new Error('Not found');
-  await _assertTripOwner(userId, exp.trip_id);
   await withTransaction(async (client) => {
+    const trip = await getOwnedTripForExpense(client, userId, exp.trip_id);
     exp = (await client.query('SELECT * FROM trip_expenses WHERE id = $1 FOR UPDATE', [expenseId])).rows[0];
     if (!exp) throw new Error('Not found');
     const userCurrencyCode = await getUserCurrencyCode(userId, client);
-    const payload = normalizeTripExpensePayload(data, userCurrencyCode);
+    // Older expenses can have a linked card transaction without a card ID on the expense.
+    if (trip.show_payment_mode === false && !exp.card_id && !exp.bank_account_id) {
+      const linked = await pgBillingDb.getCcTxnBySource(userId, TRIP_EXPENSE_SOURCE, expenseId, client);
+      if (linked) exp = { ...exp, card_id: linked.card_id, card_discount_pct: linked.discount_pct };
+    }
+    const payload = normalizeTripExpensePayload(data, userCurrencyCode, exp, trip.show_payment_mode);
     await client.query(
       `UPDATE trip_expenses
        SET paid_by_key = $1,

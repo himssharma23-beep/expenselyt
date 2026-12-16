@@ -77,11 +77,11 @@ async function adjustBankBalance(userId, bankAccountId, delta, client = null, me
     `SELECT balance
      FROM bank_accounts
      WHERE id = $1 AND user_id = $2 AND COALESCE(is_active, TRUE) = TRUE AND deleted_at IS NULL
-     LIMIT 1`,
+     LIMIT 1 FOR UPDATE`,
     [targetBankId, userId]
   );
   const current = currentR.rows[0] || null;
-  if (!current) return;
+  if (!current) return false;
   const balanceBefore = num(current.balance);
   const balanceAfter = roundMoney(balanceBefore + amount);
   await run.query(
@@ -105,6 +105,7 @@ async function adjustBankBalance(userId, bankAccountId, delta, client = null, me
       meta.note != null ? String(meta.note).trim() : null,
     ]
   );
+  return true;
 }
 
 async function getDefaultBankAccountId(userId, client = null) {
@@ -1342,13 +1343,19 @@ async function updateCcCycle(userId, cycleId, data) {
   await query(`UPDATE cc_cycles SET ${fields.join(', ')} WHERE id = $${params.length - 1} AND user_id = $${params.length}`, params);
 }
 
-async function closeCcCycle(userId, cycleId, paidAmount, paidDate, bankAccountId = null) {
+async function closeCcCycle(userId, cycleId, paidAmount, paidDate, bankAccountId = null, expectedPaidAmount = null) {
   await withTransaction(async (client) => {
-    const cycleR = await client.query('SELECT * FROM cc_cycles WHERE id = $1 AND user_id = $2 LIMIT 1', [cycleId, userId]);
+    const cycleR = await client.query('SELECT * FROM cc_cycles WHERE id = $1 AND user_id = $2 LIMIT 1 FOR UPDATE', [cycleId, userId]);
     const cycle = cycleR.rows[0];
     if (!cycle) throw new Error('Cycle not found');
     const paid = parseFloat(paidAmount) || 0;
     const previousPaid = num(cycle.paid_amount);
+    if (expectedPaidAmount != null && Number(expectedPaidAmount) !== previousPaid) {
+      throw Object.assign(new Error('This bill has changed. Refresh Planner before recording a payment.'), { statusCode: 409 });
+    }
+    if (expectedPaidAmount != null && !(Number.isFinite(paid) && paid > previousPaid)) {
+      throw validationError('Amount paid must be greater than 0.');
+    }
     const due = num(cycle.total_amount || cycle.net_payable);
     const status = paid >= due - 0.01 ? 'paid' : paid > 0 ? 'partial' : 'billed';
     await client.query(
@@ -1357,10 +1364,12 @@ async function closeCcCycle(userId, cycleId, paidAmount, paidDate, bankAccountId
        WHERE id = $4`,
       [status, paid, paidDate || null, cycleId]
     );
-    const diff = paid - previousPaid;
+    const diff = roundMoney(paid - previousPaid);
     const targetBankId = normalizeBankAccountId(bankAccountId) || await getDefaultBankAccountId(userId, client);
     if (diff !== 0 && targetBankId) {
-      await adjustBankBalance(userId, targetBankId, -diff, client);
+      if (!await adjustBankBalance(userId, targetBankId, -diff, client)) {
+        throw validationError('The selected bank account is unavailable.');
+      }
     }
     await getOrCreateCurrentCycle(cycle.card_id, userId, client);
   });

@@ -23,7 +23,9 @@ const fs=require('fs'),path=require('path'),os=require('os'),assert=require('nod
   await page.type('input[name=title]','Night Safari');await page.type('input[name=time]','19:00');await page.click('.ot-quick-add .ot-primary');
   assert.equal(await page.evaluate(()=>request.body.itinerary_date),'2026-11-21');assert.equal(await page.evaluate(()=>request.body.title),'Night Safari');
   await page.screenshot({path:path.join(os.tmpdir(),'own-trip-detail-itinerary.png'),fullPage:true});
-  await page.evaluate(()=>selectOwnTripTab('expenses'));assert.match(await page.$eval('tbody',e=>e.textContent),/£1.00/);assert.match(await page.$eval('tbody td:nth-child(6)',e=>e.textContent),/₹100.00/);assert.doesNotMatch(await page.$eval('tbody td:nth-child(6)',e=>e.textContent),/£/);
+  await page.evaluate(()=>selectOwnTripTab('expenses'));
+  assert.equal(await page.$eval('.ot-expense-group header',e=>e.textContent.trim()),'Details 1 item');
+  assert.match(await page.$eval('tbody',e=>e.textContent),/£1.00/);assert.match(await page.$eval('tbody td:nth-child(6)',e=>e.textContent),/₹100.00/);assert.doesNotMatch(await page.$eval('tbody td:nth-child(6)',e=>e.textContent),/£/);
   await page.evaluate(()=>selectOwnTripTab('payments'));assert.match(await page.$eval('.ot-total-row',e=>e.textContent),/20.00/);
   await page.evaluate(()=>selectOwnTripTab('settlement'));assert.match(await page.$eval('.ot-transfer',e=>e.textContent),/Deepak pays Himanshu.*30.00/);
   await page.evaluate(()=>selectOwnTripTab('packing'));assert.equal((await page.$$('.packing-member')).length,2);await page.screenshot({path:path.join(os.tmpdir(),'own-trip-detail-packing.png'),fullPage:true});

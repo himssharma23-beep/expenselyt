@@ -20,6 +20,7 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
       if(url.startsWith('/api/live-split/groups/shared'))return {groups:shared};
       if(url==='/api/banks')return {accounts:[{id:7,bank_name:'TD',account_name:'Chequing'},{id:8,bank_name:'TD',account_name:'Savings'}]};
       if(url==='/api/cc/cards')return {cards:[{id:12,card_name:'Visa'}]};
+      if(url==='/api/expenses/categories')return {categories:['Food & Drink','Travel']};
       return {trips:[],invites:[]};
     };
     openModal=(title,html)=>{document.getElementById('modal').innerHTML=html;};closeModal=()=>{document.getElementById('modal').innerHTML='';};toast=()=>{};
@@ -84,6 +85,15 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
   const paid=await page.evaluate(()=>sent.filter(item=>item.url==='/api/live-split/groups').at(-1));
   assert.equal(paid.paid_by,'You');
   assert.deepEqual(paid.finance,{bank_account_id:null});
+
+  await page.evaluate(()=>liveSplitAddToExpense(25,'Dinner','2026-12-11','lsAddToExpenseBtn',2));
+  await page.focus('#lsExpenseCategory');
+  await page.waitForFunction(()=>document.querySelector('#lsExpenseCategories option')?.value==='Food & Drink');
+  await page.type('#lsExpenseCategory','Food & Drink');
+  await page.click('[onclick^="liveSplitConfirmAddToExpense(\'fair\'"]');
+  await page.waitForFunction(()=>sent.some(item=>item.url==='/api/live-split/groups/2/add-to-expense'));
+  const share=await page.evaluate(()=>sent.find(item=>item.url==='/api/live-split/groups/2/add-to-expense'));
+  assert.deepEqual(share,{url:'/api/live-split/groups/2/add-to-expense',is_extra:false,category:'Food & Drink'});
   assert.deepEqual(errors,[]);console.log('Live Split browser checks passed: CAD viewer, INR native balance, independent CAD/INR scopes, unchanged amounts.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

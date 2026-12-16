@@ -4327,9 +4327,7 @@
               <button class="chip ${form.expense_type === 'extra' ? 'active' : ''}" onclick="liveSplitSetExpenseType('extra')">Extra / Non-essential</button>
             </div>
           </div>
-          <label class="fl" style="margin-top:8px">Expense Category (optional)
-            <input class="fi" value="${escHtml(form.category)}" placeholder="Food, travel..." onchange="liveSplitSetCategory(this.value)">
-          </label>
+          ${splitExpenseCategoryField(form.category, true)}
           ${form.paidBy === 'self' ? `
             <div style="margin-top:8px">
               <div style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:6px">Post Full Amount To (optional)</div>
@@ -4502,9 +4500,7 @@
               <button class="chip ${form.expense_type === 'extra' ? 'active' : ''}" onclick="liveSplitSetExpenseType('extra')">Extra / Non-essential</button>
             </div>
           </div>
-          <label class="fl" style="margin-top:8px">Expense Category (optional)
-            <input class="fi" value="${escHtml(form.category)}" placeholder="Food, travel..." onchange="liveSplitSetCategory(this.value)">
-          </label>
+          ${splitExpenseCategoryField(form.category, true)}
           ${form.paidBy === 'self' ? `
             <div style="margin-top:8px">
               <div style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:6px">Post Full Amount To (optional)</div>
@@ -7686,6 +7682,26 @@ function paymentManagerPreview(people, mode) {
   window.liveSplitResendInviteByName = resendPendingInviteByName;
   window.liveSplitAddFriendFromDetails = addFriendFromDetails;
   window.refreshActiveLiveSplitModal = refreshActiveLiveSplitModal;
+  let splitExpenseCategories = [];
+  let splitCategoryRequest = null;
+  let splitExpensePosting = false;
+  const splitCategoryOptions = () => splitExpenseCategories.map((name) => `<option value="${escHtml(name)}"></option>`).join('');
+  function splitExpenseCategoryField(category = '', creating = false) {
+    return `<label class="fl">Expense Category (optional)
+      <input class="fi" id="lsExpenseCategory" list="lsExpenseCategories" maxlength="80" value="${escHtml(category)}" placeholder="Choose or type a category" onfocus="liveSplitLoadExpenseCategories()" ${creating ? 'oninput="liveSplitSetCategory(this.value)"' : ''}>
+      <datalist id="lsExpenseCategories">${splitCategoryOptions()}</datalist>
+    </label>`;
+  }
+  window.liveSplitLoadExpenseCategories = async function liveSplitLoadExpenseCategories() {
+    if (!splitCategoryRequest) {
+      splitCategoryRequest = liveSplitApi('/api/expenses/categories').then((data) => {
+        if (Array.isArray(data?.categories)) splitExpenseCategories = data.categories;
+      }).catch(() => {}).finally(() => { splitCategoryRequest = null; });
+    }
+    await splitCategoryRequest;
+    const list = document.getElementById('lsExpenseCategories');
+    if (list) list.innerHTML = splitCategoryOptions();
+  };
   window.liveSplitAddToExpense = function liveSplitAddToExpense(amount, details, date, buttonId, groupId) {
     const resolvedAmount = Number(amount || 0);
     if (!(resolvedAmount > 0)) {
@@ -7695,6 +7711,7 @@ function paymentManagerPreview(people, mode) {
     openModal('Add To Expenses', `
       <div style="display:grid;gap:12px">
         <div style="font-size:13px;color:var(--t2)">Choose how to record <b style="color:var(--t1)">${fmtCur(resolvedAmount)}</b> for <b style="color:var(--t1)">${escHtml(String(details || 'Shared split').trim() || 'Shared split')}</b>.</div>
+        ${splitExpenseCategoryField()}
         <div style="display:grid;gap:8px">
           <button class="btn btn-p" onclick="liveSplitConfirmAddToExpense('fair', ${resolvedAmount}, decodeURIComponent('${encodeURIComponent(String(details || ''))}'), '${String(date || '')}', '${String(buttonId || 'lsAddToExpenseBtn')}', ${Number(groupId) || 0})">Fair / Regular</button>
           <button class="btn btn-s" onclick="liveSplitConfirmAddToExpense('extra', ${resolvedAmount}, decodeURIComponent('${encodeURIComponent(String(details || ''))}'), '${String(date || '')}', '${String(buttonId || 'lsAddToExpenseBtn')}', ${Number(groupId) || 0})">Extra / Non-essential</button>
@@ -7720,6 +7737,7 @@ function paymentManagerPreview(people, mode) {
     openModal('Add Trip To Expenses', `
       <div style="display:grid;gap:12px">
         <div style="font-size:13px;color:var(--t2)">Add your trip share <b style="color:var(--t1)">${fmtCur(resolvedAmount)}</b> to Expenses using trip name <b style="color:var(--t1)">${escHtml(String(tripName || 'Trip').trim() || 'Trip')}</b>.</div>
+        ${splitExpenseCategoryField()}
         <div style="display:grid;gap:8px">
           <button class="btn btn-p" onclick="liveSplitConfirmAddTripToExpense('fair', ${resolvedTripId})">Fair / Regular</button>
           <button class="btn btn-s" onclick="liveSplitConfirmAddTripToExpense('extra', ${resolvedTripId})">Extra / Non-essential</button>
@@ -7731,11 +7749,14 @@ function paymentManagerPreview(people, mode) {
     `);
   };
   window.liveSplitConfirmAddTripToExpense = async function liveSplitConfirmAddTripToExpense(type, tripId) {
+    if (splitExpensePosting) return;
+    splitExpensePosting = true;
     try {
       const result = await liveSplitApi(`/api/live-split/trips/${Number(tripId)}/add-to-expense`, {
         method: 'POST',
         body: {
           expense_type: String(type || '').toLowerCase() === 'extra' ? 'extra' : 'fair',
+          category: document.getElementById('lsExpenseCategory')?.value.trim() || null,
         },
       });
       if (!result?.success) throw new Error(result?.error || 'Could not add trip to expenses');
@@ -7744,10 +7765,13 @@ function paymentManagerPreview(people, mode) {
       await refreshActiveLiveSplitModal();
     } catch (error) {
       toast(error?.message || 'Could not add trip to expenses', 'error');
-      await refreshActiveLiveSplitModal();
+    } finally {
+      splitExpensePosting = false;
     }
   };
   window.liveSplitConfirmAddToExpense = async function liveSplitConfirmAddToExpense(type, amount, details, date, buttonId, groupId) {
+    if (splitExpensePosting) return;
+    splitExpensePosting = true;
     const btn = document.getElementById(String(buttonId || 'lsAddToExpenseBtn'));
     const defaultLabel = btn?.dataset?.defaultLabel || '';
     if (btn) {
@@ -7756,7 +7780,10 @@ function paymentManagerPreview(people, mode) {
     }
     try {
       const result = await liveSplitApi(`/api/live-split/groups/${Number(groupId)}/add-to-expense`, {
-        method: 'POST', body: { is_extra: String(type || '').toLowerCase() === 'extra' },
+        method: 'POST', body: {
+          is_extra: String(type || '').toLowerCase() === 'extra',
+          category: document.getElementById('lsExpenseCategory')?.value.trim() || null,
+        },
       });
       if (!result?.success) throw new Error(result?.error || 'Could not add share');
       if (btn) {
@@ -7774,7 +7801,8 @@ function paymentManagerPreview(people, mode) {
           : escHtml(defaultLabel);
       }
       toast(error?.message || 'Could not add to expenses', 'error');
-      await refreshActiveLiveSplitModal();
+    } finally {
+      splitExpensePosting = false;
     }
   };
   window.liveSplitEditExpense = openEditExpense;

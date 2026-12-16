@@ -26,4 +26,17 @@ function tripExpenseMoney(expense, baseCurrency = 'INR', locale = 'en-IN') {
     share: value => format(hasOriginal && baseAmount !== 0 ? Number(value) * originalAmount / baseAmount : Number(value)),
   };
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { tripExpenseMoney };
+// Keep the exact booked total even if the stored rate was rounded.
+function savedTripConversion(expense) {
+  const original = Number(expense.original_amount ?? expense.amount);
+  const total = Number(expense.amount);
+  const rate = Number(expense.conversion_rate);
+  return { original, total, rate: rate > 0 ? rate : (original > 0 ? total / original : 1) };
+}
+
+function tripConvertedAmount(value, rate, saved) {
+  if (value === '' || value == null) return '';
+  if (saved && Number(value) === saved.original) return saved.total;
+  return rate > 0 ? Math.round(Number(value) * rate * 100) / 100 : '';
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = { tripExpenseMoney, savedTripConversion, tripConvertedAmount };
