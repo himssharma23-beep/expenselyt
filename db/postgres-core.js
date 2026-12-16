@@ -5075,7 +5075,10 @@ function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR', existi
     ? rawSplits.map((split) => ({
         member_key: normalizeTripMemberKeyValue(split?.member_key || ''),
         member_name: normalizeText(split?.member_name || 'Member', 'Member name', 80),
-        share_amount: normalizeAmount(split?.share_amount, 'Share amount'),
+        // Older app versions require the payer in the participant list, even at 0%.
+        share_amount: !isSettlement && (split?.share_amount === 0 ||
+          (typeof split?.share_amount === 'string' && split.share_amount.trim() && Number(split.share_amount) === 0))
+          ? 0 : normalizeAmount(split?.share_amount, 'Share amount'),
       }))
     : [{
         member_key: paidByKey,
@@ -5083,7 +5086,7 @@ function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR', existi
         share_amount: amount,
       }];
   const totalShares = Math.round(splits.reduce((sum, split) => sum + num(split.share_amount), 0) * 100) / 100;
-  if (Math.abs(totalShares - amount) > 0.05) throw validationError('Split total must match expense total');
+  if (totalShares <= 0 || Math.abs(totalShares - amount) > 0.05) throw validationError('Split total must match expense total');
   const rawSplitValues = data.split_values && typeof data.split_values === 'object' ? data.split_values : null;
   const derivedSplitValues = _deriveTripStoredSplitValues(splitMode, splits, amount);
   const allowedKeys = new Set(splits.map((split) => String(split.member_key || '')).filter(Boolean));

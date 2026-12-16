@@ -6215,7 +6215,7 @@ function tripExpenseSetEntryKind(kind) {
   if (help) {
     help.textContent = _tripExpIsSettlement
       ? 'Select exactly one receiving member. This records a member-to-member payment and updates balances without increasing the trip total.'
-      : 'Choose members who should share this expense. If only one member is selected, it stays as a personal trip expense. Paid By can be outside this sharing list.';
+      : 'Select only those who share the cost. The payer can be left out.';
   }
   const splitModes = document.getElementById('tripExpenseSplitModes');
   if (splitModes) splitModes.style.display = _tripExpIsSettlement ? 'none' : '';
@@ -6551,7 +6551,7 @@ function tripToggleMember(key) {
   }
   tripRefreshSelectionChips();
   _tripExpValues = {};
-  const amt = parseFloat(document.getElementById('teAmount')?.value || 0);
+  const amt = parseFloat((document.getElementById('teAmount') || document.getElementById('tripExpenseAmount'))?.value || 0);
   const people = _tripSelectedPeople();
   if (!_tripExpIsSettlement && people.length > 0 && amt > 0 && _tripExpMode !== 'equal') _tripExpValues = _autoFillSplitValues(_tripExpMode, people, amt);
   tripUpdateSplitInputs();
@@ -6653,6 +6653,11 @@ function tripUpdateSplitInputs() {
   if (_tripExpIsSettlement) {
     const receiverNames = people.map((person) => person.name).join(', ');
     el.innerHTML = `<div class="preview-box" style="margin-bottom:12px">This payment will move <b>${fmtCur(amt)}</b> from <b>${escHtml((_tripDetail?.members || []).find((member) => String(_memberKey(member)) === String(_tripExpPaidBy))?.member_name || 'selected payer')}</b> to <b>${escHtml(receiverNames)}</b>.</div>`;
+    return;
+  }
+
+  if (_tripExpMode === 'equal' && people.length === 1) {
+    el.innerHTML = `<div class="preview-box" style="margin-bottom:12px">Full share for <b>${escHtml(people[0].name)}</b> &middot; <b>${fmtCur(amt)}</b></div>`;
     return;
   }
 
@@ -8698,7 +8703,7 @@ async function showTripExpenseModal(expenseId = null) {
     </div>
     <div class="card" style="padding:14px 16px;margin-top:12px">
       <div id="tripExpenseParticipantTitle" style="font-size:13px;font-weight:700;margin-bottom:8px">${_tripExpIsSettlement ? 'Select Receiver' : 'Share Expense With Members'}</div>
-      <div id="tripExpenseShareHelp" style="font-size:12px;color:var(--t2);margin-bottom:10px">${_tripExpIsSettlement ? 'Select exactly one receiving member. This records a member-to-member payment and updates balances without increasing the trip total.' : 'Choose members who should share this expense. If only one member is selected, it stays as a personal trip expense. Paid By can be outside this sharing list.'}</div>
+      <div id="tripExpenseShareHelp" style="font-size:12px;color:var(--t2);margin-bottom:10px">${_tripExpIsSettlement ? 'Select exactly one receiving member. This records a member-to-member payment and updates balances without increasing the trip total.' : 'Select only those who share the cost. The payer can be left out.'}</div>
       <div id="tripExpensePayeeHint" style="font-size:12px;color:var(--t2);margin-bottom:10px;display:${_tripExpIsSettlement ? 'block' : 'none'}">Tip: set Paid By to the person sending money, then select the member receiving it.</div>
       <div id="tripDivChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${participantChips}</div>
       <div id="tripExpenseSplitModesLabel" style="font-size:12px;color:var(--t2);margin-bottom:6px;display:${_tripExpIsSettlement ? 'none' : 'block'}">Split Mode</div>
