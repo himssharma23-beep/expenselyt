@@ -1,0 +1,205 @@
+/* Society dialogs share the app's modal host and keep actions outside the scroll area. */
+.overlay:has(.sf) {background:rgba(14,29,21,.91);padding:16px}
+#modalContent.sf {
+  --line:#dce5e0;--green:#1f5f40;--t1:#17231c;--t2:#31453c;--t3:#65766e;--border-l:var(--line);
+  width:100%;max-width:560px;max-height:94dvh;display:flex;flex-direction:column;overflow:hidden;
+  background:white;border-radius:20px;color:var(--t1);font:12px/1.5 Poppins,"Segoe UI",sans-serif;
+  box-shadow:0 24px 70px #08181042;
+}
+#modalContent.sf-member {max-width:600px}
+#modalContent.sf-pdf {max-width:640px}
+#modalContent.sf-society {max-width:680px}
+#modalContent.sf-function {max-width:820px}
+#modalContent.sf-election,#modalContent.sf-ledger {max-width:840px}
+.sf .modal-head {gap:12px;background:white;border-bottom:1px solid #edf1ee;padding:16px 20px;flex:none}
+.sf .modal-head svg {padding:9px;background:var(--green);border-radius:12px;flex:none}
+.sf .modal-head h3 {color:var(--t1);font-size:17px;flex:1;font-weight:600;margin:0}
+.sf small {display:block;color:var(--t3);font-size:11px;font-weight:400}
+.sf .modal-head small {font-size:12px;letter-spacing:0}
+.sf .modal-head button {font-size:23px;color:#46564c;background:transparent;border:none}
+.sf .modal-body {overflow:auto;overscroll-behavior:contain;padding:20px;background:#fafbfA;min-height:0}
+.sf .fg {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:14px;margin:0}
+.sf .full {grid-column:1/-1}
+.sf .fl {display:flex;flex-direction:column;gap:6px;margin:0;min-width:0;color:var(--t1);font-weight:500;font-size:12px}
+.sf :is(button,input,select,textarea,.btn) {font-family:inherit}
+.sf button {cursor:pointer}
+.sf [hidden] {display:none!important}
+.sf .fi {font-size:14px;background:white;border:1px solid var(--line);box-shadow:none;color:var(--t1);min-width:0;width:100%;border-radius:10px;padding:11px 12px;min-height:44px}
+.sf textarea.fi {resize:vertical;min-height:64px}
+.sf .fi:focus,.sf-upload:focus-within,.sf-tags:focus-within {border-color:var(--green);box-shadow:0 0 0 3px #23684114}
+.sf :is(input[type=number],input[type=date],input[type=month],strong) {font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sf input[type=checkbox] {accent-color:var(--green);width:17px;height:17px;flex:none}
+.sf>.fa {display:flex;flex-wrap:wrap;flex:none;align-items:center;justify-content:flex-end;gap:10px;padding:14px 20px;margin:0!important;border-top:1px solid #edf1ee;background:white}
+.sf>.fa .btn {flex:none;min-height:44px;padding:10px 19px;border-radius:10px;font-size:13px;font-weight:600}
+.sf .btn-g {background:white;color:var(--t1);border:1px solid var(--line)}
+.sf .btn-p {background:var(--green);color:white}
+.sf>.fa [onclick^=delete] {margin-right:auto;color:#b42318;border-color:#f5d8d3}
+.sf-line,.sf-presets,.sf-tags,.sf-tag,.sf-draft,.sf-banks,.sf-segment,.sf-tabs,.sf-candidate,.sf-months {display:flex;align-items:center;gap:7px}
+.sf-line {justify-content:space-between;flex-wrap:wrap}
+.sf-segment {background:#edf2ef;padding:4px;border-radius:12px;gap:3px}
+.sf-segment button,.sf-banks button,.sf-presets button,.sf-tabs button {font-size:12px;font-weight:500;padding:9px 10px;border:0;background:none;color:var(--t1);border-radius:8px}
+.sf-segment button,.sf-banks button {flex:1;min-height:38px;overflow-wrap:anywhere}
+.sf-segment button[aria-pressed=true],.sf-presets button[aria-pressed=true] {background:var(--green);color:white}
+.sf-banks,.sf-presets,.sf-tags,.sf-months {flex-wrap:wrap}
+.sf-banks button,.sf-presets button {border:1px solid var(--line);background:white}
+.sf-banks button {flex:1 0 92px;max-width:100%}
+.sf-banks button[aria-pressed=true],.sf-include label:has(:checked) {border-color:#438564!important;background:#e8f2ec!important;color:var(--green)}
+.sf-banks button[aria-pressed=true]:before {content:'✓ ';font-weight:700}
+.sf-presets button {border-radius:30px;padding:6px 12px}
+.sf-presets button:hover,.sf-segment button:hover,.sf-banks button:hover {box-shadow:inset 0 0 0 1px #478563}
+.sf-tag,.sf-draft {border-radius:24px;padding:4px 5px 4px 12px;font-size:12px;color:var(--green);min-width:0;max-width:100%;overflow-wrap:anywhere}
+.sf-tag {background:#e6f0ea;font-weight:600}
+.sf-draft {border:1px dashed #cddbd4;background:white}
+.sf-draft input {width:115px;border:0;outline:none;background:transparent;font-size:12px}
+.sf-tag button,.sf-draft button {border:none;border-radius:18px;height:23px;background:#cddfd5;color:var(--green);min-width:23px}
+.sf-draft button {background:var(--green);color:white;padding:0 10px;font-weight:600}
+.sf-member .sf-tags {background:white;border:1px solid var(--line);border-radius:10px;padding:6px}
+.sf-member .sf-draft {border:none;flex:1;justify-content:space-between}
+.sf-member .sf-draft input {flex:1}
+.sf .fl:has(>input[type=checkbox]) {flex-direction:row!important;align-items:center;background:white;border:1px solid var(--line);border-radius:12px;padding:12px}
+.sf .fl>input[type=checkbox] {order:2;margin-left:auto;appearance:none;border-radius:20px;width:42px;height:24px;background:#bdc9c2;cursor:pointer}
+.sf .fl>input[type=checkbox]:checked {background:var(--green)}
+.sf .fl>input[type=checkbox]:before {content:'';display:block;background:white;width:18px;height:18px;border-radius:50%;margin:3px}
+.sf .fl>input[type=checkbox]:checked:before {transform:translateX(18px)}
+.sf-function .modal-body,.sf-election .modal-body,.sf-society .modal-body {padding:0}
+.sf-split {display:grid;grid-template-columns:minmax(0,1fr) 35.5%}
+.sf-split>.fg,.sf .sf-settings,.sf-side {padding:20px}
+.sf-election .sf-split {grid-template-columns:repeat(2,minmax(0,1fr))}
+.sf-side {display:flex;flex-direction:column;gap:14px;background:#f2f5f3;min-width:0}
+.sf-kicker {font-weight:600;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--t3)}
+.sf-box,.sf-preview,.sf-include label {background:white;border:1px solid var(--line);border-radius:14px;padding:14px;min-width:0}
+.sf-upload {position:relative;border:1px dashed #bed0c5;background:white;border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:82px;flex:1;gap:5px;font-size:12px;color:var(--green);text-align:center;overflow-wrap:anywhere;padding:10px}
+.sf-upload:has(img) svg {display:none}
+.sf-upload input.fi {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.sf-upload img {width:100%;max-height:124px;object-fit:contain}
+.sf-function .sf-upload {min-height:184px}
+.sf-preview .sc-date {min-width:48px;font-size:17px;padding:8px}
+.sf-preview .sf-line {margin-top:12px}
+.sf-preview .sc-track {margin-bottom:0;height:6px}
+.sf-preview .sc-date small {color:white}
+#sfName {font-size:14px;overflow-wrap:anywhere}
+#sfStatus {width:fit-content;background:#fff2d9;color:#8d5d07;padding:2px 8px;border-radius:16px;text-transform:capitalize}
+.sf-tabs {background:white;padding:0 14px;border-bottom:1px solid var(--line);overflow:auto;position:sticky;top:0;z-index:2}
+.sf-tabs button {padding:13px 14px;border-bottom:3px solid transparent;white-space:nowrap;border-radius:0}
+.sf-tabs button[aria-pressed=true] {color:var(--green);border-bottom-color:var(--green)}
+.sf-society .sf-settings {min-height:280px}
+.sf-search {flex-wrap:nowrap;padding:0 10px;background:white;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.sf-search .fi {border:0;font-size:13px;flex:1}
+.sf-search small {order:1}
+.sf-search label {display:flex;align-items:center;gap:5px}
+.sf-list {max-height:280px;overflow:auto}
+.sf-candidate {padding:10px 6px;border-bottom:1px solid #edf2ef;cursor:pointer}
+.sf-candidate input {order:2;margin-left:auto}
+.sf-candidate:has(:checked) {background:#eff8f2}
+.sf-election .sf-box {padding:0;overflow:hidden}
+.sf .sc-avatar {display:grid;place-items:center;border-radius:50%;width:34px;height:34px;background:#e6f0ea;color:var(--green);font-size:11px;font-weight:600}
+.sf #societyFunctionContributorDropdownOptions {max-height:230px!important}
+.sf .society-function-contributor-dd-option {align-items:center!important}
+.sf-payment label:has(input[type=number]) {grid-column:1;grid-row:1}
+.sf-payment label:has(input[type=date]) {grid-column:2;grid-row:1}
+.sf-payment input[type=number] {font-size:18px;font-weight:600;color:var(--green)}
+.sf-expense input[type=number] {color:#b42318}
+.sf-include {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.sf-include label {cursor:pointer;justify-content:space-between;flex-wrap:wrap}
+.sf-include input {order:1}
+.sf-months {max-height:172px;overflow:auto}
+.sf-months label {position:relative;cursor:pointer;padding:6px 9px!important}
+.sf-months label input {position:absolute;opacity:0}
+.sf-months label:focus-within {outline:2px solid var(--green);outline-offset:-2px}
+.sf-months label:has(:checked) {background:var(--green)!important}
+.sf-months label:has(:checked) span {color:white!important}
+#sfPdfPreview {background:#e5f0e9;color:var(--green);padding:13px;border-radius:10px}
+@media(max-width:740px) {
+  .overlay:has(.sf) {padding:6px;align-items:flex-end}
+  #modalContent.sf {margin:auto auto 0;max-height:96dvh;border-radius:18px 18px 10px 10px}
+  .sf .sf-split {display:block}
+  .sf .modal-head,.sf>.fa,.sf-split>.fg,.sf .sf-settings,.sf-side,.sf:not(.sf-society,.sf-function,.sf-election) .modal-body {padding:14px}
+  .sf .fg {gap:10px}
+  .sf .fi {font-size:16px;padding:10px}
+  .sf-segment {flex-wrap:wrap}
+  .sf-segment button,.sf-banks button {padding:8px;min-height:40px}
+  .sf-include {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sf>.fa .btn {padding:8px 12px;font-size:12px}
+  .sf .sf-box {padding:9px}
+  .sf:not(.sf-payment) .fl:has(textarea),.sf .fl:has(.sf-upload) {grid-column:1/-1}
+  .sf .sf-settings .fl {grid-column:1/-1}
+  .sf .sf-search .fi {font-size:13px}
+}
+
+@media(max-width:740px) {
+  #modalContent.sf>.fa {flex-direction:row;gap:6px;padding:10px}
+  #modalContent.sf>.fa .btn {width:auto;min-width:0;flex:1;padding:8px 5px;white-space:normal}
+  #modalContent.sf>.fa .btn-p {flex:1.3}
+  .sf .sf-tabs {padding:0 8px;gap:2px}
+  .sf .sf-tabs button {padding:12px 8px}
+}
+
+/* WhatsApp reminder composer */
+#modalContent.sf-reminders {max-width:900px}
+.sf-reminders .modal-head svg,.sf-reminders #waNext,.sf-reminders .wa-send {background:#23a958;color:white}
+.sf-reminders .modal-body {padding:0}
+.wa-columns {display:grid;grid-template-columns:49% 51%}
+.wa-columns section {padding:20px;min-width:0}
+.wa-columns section+section {background:white;border-left:1px solid #edf1ee}
+.wa-columns .sf-line,#waPreviewLabel {font-size:13px;font-weight:600}
+.wa-columns button {background:white;border:1px solid #cdded4;border-radius:18px;font-size:11px;font-weight:600;padding:6px 10px;color:var(--green)}
+.wa-columns button:hover {filter:brightness(.94)}
+.wa-columns #waReset {background:none;border:0;padding-right:0}
+.sf-reminders #waMessage {display:block;font-size:13px;line-height:1.42;min-height:140px;margin:11px 0}
+.wa-insert {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:11px;color:var(--t3)}
+.wa-insert button {font-family:var(--mono);padding:6px 10px}
+#waPreviewLabel {margin:17px 0 10px;color:#43554b;font-size:12px}
+.wa-chat {border-radius:14px;background:#eee7de;padding:14px}
+.wa-bubble {margin-left:9px;padding:10px 11px 6px;background:#dff7c8;color:#18271e;border-radius:12px 12px 1px 12px;box-shadow:0 1px 1px #19292019;font-size:13px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.wa-bubble small {text-align:right;font-size:10px;color:#638d87;margin-top:2px}
+#waCount,.wa-columns .wa-stats {color:#65766e;font-weight:400}
+.wa-columns .wa-stats {margin-top:10px;font-size:11px}
+.wa-columns .sc-track {height:6px;margin:5px 0 10px}
+#waBar {background:#21a457;transition:width .18s}
+.wa-list {max-height:310px;overflow:auto;border:1px solid var(--line);border-radius:14px}
+.wa-entry+.wa-entry {border-top:1px solid #eff3f1}
+.wa-row {display:flex;gap:10px;align-items:center;padding:8px 10px}
+.wa-row:has(:checked) {background:#eff6f0}
+.wa-row .wa-person {flex:1;min-width:0;background:transparent;text-align:left;padding:0;border:0;color:var(--t3);font-size:12px;font-weight:400;overflow-wrap:anywhere}
+.wa-person b {color:#17231c;font-weight:600;font-size:13px}
+.wa-person small {font:11px var(--mono);margin-top:2px}
+.wa-row:has(.wa-missing) small {color:#a15b00}
+.wa-row strong {color:#b42318;font-size:12px}
+.wa-row .wa-send {padding:8px 10px;border:0;border-radius:10px;min-height:32px}
+.wa-row .wa-missing {background:#fff0d8;color:#945700}
+.wa-row .wa-done {background:#d8efdf;color:#1b5e3f}
+.wa-edit {display:flex;flex-wrap:wrap;gap:8px;padding:10px}
+.wa-edit small {width:100%}
+.wa-edit [role=alert] {color:#b42318}
+.wa-edit input.fi {flex:1}
+.wa-help {margin-top:10px}
+#waRemaining {margin-right:auto;color:var(--green);font-weight:600}
+.sf-reminders button:disabled {opacity:.5;cursor:default}
+@media(max-width:740px) {
+  .wa-columns {display:block}
+  .wa-columns section {padding:14px}
+  .wa-columns section+section {border:0;border-top:1px solid var(--line)}
+  .wa-row {gap:6px;padding:8px 6px}
+  .wa-row .wa-send {min-height:38px;padding:6px}
+  .wa-row:has(.wa-missing) strong {display:none}
+  .wa-row:has(.wa-missing) .wa-person:after {content:attr(data-amount);font-size:11px;color:#b42318}
+  .wa-list {max-height:400px}
+  .sf-reminders #waMessage {font-size:16px}
+  #waRemaining {font-size:11px;max-width:26%}
+  .sf-reminders .wa-insert button {padding:6px 8px}
+}
+
+.wa-history {margin:10px 0;color:var(--green);font-size:12px}
+.wa-history summary {cursor:pointer;font-weight:600}
+#waLog {max-height:180px;overflow:auto}
+#waLog div {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#waLog button,#waRetry {color:var(--green);border:1px solid var(--line);background:white;padding:5px 9px;border-radius:12px}
+#waError {color:#b42318}
+
+.sf-history {background:white;border:1px solid var(--line);border-radius:14px;margin-bottom:16px;padding:12px 14px;font-size:12px}
+.sf-history .sf-line {margin:0;padding:3px 0;gap:8px;flex-wrap:wrap;color:var(--t2)}
+.sf-history strong {font-size:14px;color:var(--t1)}
+.sf-history b {color:#717a75;font-weight:600}
+.sf-history .recorded,.sf-history button {color:#176440}
+.sf-history button {border:0;background:none;font-weight:600;padding:6px 0}
+.sf-current {margin-top:6px;padding:8px 10px;border-radius:8px;background:#edf6f0;color:#174830}

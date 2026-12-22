@@ -12729,6 +12729,18 @@ router.delete('/societies/:id', async (req, res) => {
   }
 });
 
+async function whatsappHistory(req, res) {
+  try {
+    const history = await pgCoreDb.societyWhatsappLog(req.session.userId, req.params.id,
+      req.query.month, req.method === 'POST' ? req.body || {} : null);
+    res.set('Cache-Control', 'no-store').json({ success: true, history });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message || 'Could not load WhatsApp history.' });
+  }
+}
+router.get('/societies/:id/whatsapp-history', whatsappHistory);
+router.post('/societies/:id/whatsapp-history', whatsappHistory);
+
 router.post('/societies/:id/members', async (req, res) => {
   try {
     const member = await Promise.resolve(pgCoreDb.addSocietyMember(req.session.userId, req.params.id, req.body || {}));

@@ -20612,13 +20612,12 @@ function renderSocietyFunctionsSection(selected) {
     _societyFunctionExpandedId = null;
   }
   return `
-    <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Functions Module</div>
-    <div class="card" style="padding:0;overflow:hidden;margin-top:14px">
+    <div class="card">
       <div style="display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--border-l)">
         <input class="fi" style="flex:1;min-width:0" value="${escHtml(_societyFunctionSearch)}" oninput="setSocietyFunctionSearch(this.value)" placeholder="Search function, date or status...">
         <button class="btn btn-p btn-sm" onclick="showSocietyFunctionModal()" style="flex-shrink:0">+ Add Function</button>
       </div>
-      <div style="padding:18px 20px">
+      <div class="sc-functions">
         ${filteredFunctions.length ? filteredFunctions.map((item) => {
           const isExpanded = String(_societyFunctionExpandedId || '') === String(item.id || '');
           const expenses = (item.expenses || []).filter((entry) => {
@@ -20629,32 +20628,29 @@ function renderSocietyFunctionsSection(selected) {
             if (!contributorNeedle) return true;
             return [entry.member_name, entry.unit_label, entry.phone_number, entry.contributed_on, entry.bank_name, entry.notes].some((value) => String(value || '').toLowerCase().includes(contributorNeedle));
           });
+          const date = new Date(String(item.function_date).slice(0,10) + 'T12:00:00');
+          const used = item.estimated_budget > 0 ? Math.round(100 * item.total_expense / item.estimated_budget) : 0;
           return `
-            <div class="card" style="padding:18px 20px;margin-bottom:16px;background:#fcfdfc">
-              <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap">
-                <div style="display:flex;gap:14px;align-items:flex-start">
-                  ${item.image_path ? `<img src="${escHtml(item.image_path)}" alt="${escHtml(item.function_name || 'Function')}" style="width:82px;height:82px;object-fit:cover;border-radius:16px;border:1px solid var(--border-l)">` : ''}
-                  <div>
-                    <div style="font-size:18px;font-weight:900;color:var(--t1)">${escHtml(item.function_name || 'Function')}</div>
-                    <div style="font-size:12px;color:var(--t3);margin-top:4px">${escHtml(fmtDate(item.function_date || ''))} ${item.notes ? `· ${escHtml(item.notes)}` : ''}</div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-                      <span class="badge" style="${statusTone(item.status)}">${escHtml(String(item.status || 'planned').replace(/^\w/, (m) => m.toUpperCase()))}</span>
-                      <span class="badge" style="background:#eef4ff;color:#4869b7">Budget ${fmtCur(item.estimated_budget || 0)}</span>
-                      <span class="badge" style="background:#edf8f1;color:#18784a">Contribution ${fmtCur(item.total_contribution || 0)}</span>
-                      <span class="badge" style="background:#fff2ef;color:#c64b36">Expense ${fmtCur(item.total_expense || 0)}</span>
-                      <span class="badge" style="background:${Number(item.net_amount || 0) >= 0 ? '#eef8f0' : '#fff3f1'};color:${Number(item.net_amount || 0) >= 0 ? '#18784a' : '#d64735'}">Net ${fmtCur(item.net_amount || 0)}</span>
-                    </div>
-                  </div>
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <button class="btn btn-p btn-sm" type="button" aria-expanded="${isExpanded ? 'true' : 'false'}" onclick="toggleSocietyFunctionExpanded(${Number(item.id)})">${isExpanded ? 'Collapse' : 'Expand'}</button>
-                  <button class="btn btn-s btn-sm" onclick="downloadSocietyFunctionPdf(${Number(item.id)})">PDF</button>
-                  <button class="btn btn-s btn-sm" onclick="downloadSocietyFunctionExcel(${Number(item.id)})">Excel</button>
-                  <button class="btn btn-s btn-sm" onclick="showSocietyFunctionContributorDropdownModal(${Number(item.id)})">+ Contributor</button>
-                  <button class="btn btn-s btn-sm" onclick="showSocietyFunctionExpenseModal(${Number(item.id)})">+ Expense</button>
-                  <button class="btn btn-s btn-sm" onclick="showSocietyFunctionModal(${Number(item.id)})">Edit</button>
-                  <button class="btn btn-s btn-sm" onclick="deleteSocietyFunction(${Number(item.id)})">Delete</button>
-                </div>
+            <div class="sc-function ${isExpanded ? 'sc-open' : ''}">
+              <div class="sc-title">
+                <div class="sc-date">${date.getDate()}<small>${date.toLocaleString('en', {month:'short'})}</small></div>
+                <div><h2>${escHtml(item.function_name)}</h2><small>${escHtml(fmtDate(item.function_date))} <span class="badge" style="${statusTone(item.status)}">${escHtml(item.status)}</span></small></div>
+                ${item.image_path ? `<img src="${escHtml(item.image_path)}" alt="" width="46" height="46">` : ''}
+              </div>
+              ${item.notes ? `<small>${escHtml(item.notes)}</small>` : ''}
+              <div class="sc-mini">${[['Collected', item.total_contribution],['Spent', item.total_expense],['Net', item.net_amount]].map(([title, amount]) => `<div><small>${title}</small><strong>${fmtCur(amount || 0)}</strong></div>`).join('')}</div>
+              <div class="sc-line"><small>Spent vs budget ${fmtCur(item.estimated_budget || 0)}</small><b>${item.estimated_budget > 0 ? used+'%' : '—'}</b></div>
+              <div class="sc-track"><i style="width:${Math.min(100,used)}%;background:${used>100?'#bf3627':'#1b5e3f'}"></i></div>
+              <div class="sc-actions">
+                <button class="btn btn-p btn-sm" aria-expanded="${isExpanded}" onclick="toggleSocietyFunctionExpanded(${Number(item.id)})">${isExpanded ? 'Close' : 'Open ›'}</button>
+                <button class="btn btn-s btn-sm" onclick="showSocietyFunctionContributorDropdownModal(${Number(item.id)})">+ Contributor</button>
+                <button class="btn btn-s btn-sm" onclick="showSocietyFunctionExpenseModal(${Number(item.id)})">+ Expense</button>
+                <details class="sc-tools"><summary aria-label="More function actions">⋮</summary><div>
+                  <button onclick="downloadSocietyFunctionPdf(${Number(item.id)})">PDF</button>
+                  <button onclick="downloadSocietyFunctionExcel(${Number(item.id)})">Excel</button>
+                  <button onclick="showSocietyFunctionModal(${Number(item.id)})">Edit</button>
+                  <button onclick="deleteSocietyFunction(${Number(item.id)})">Delete</button>
+                </div></details>
               </div>
               ${isExpanded ? `
               <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px">
@@ -20750,10 +20746,36 @@ async function openSociety(id) {
   await loadSocieties();
 }
 
+let societyOverviewMode = 'paid';
+
+function societyAvatar(member) {
+  const initials = (member.member_name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+  return `<span class="sc-avatar">${escHtml(initials)}</span>`;
+}
+
+function filterSocietyExpenseRows(value) {
+  const needle = value.trim().toLowerCase();
+  const table = document.querySelector('.sc-expenses-tab table');
+  if (!table) return;
+  let total = 0;
+  for (const row of table.querySelectorAll('tbody tr[data-amount]')) {
+    row.hidden = !row.textContent.toLowerCase().includes(needle);
+    if (!row.hidden) total += Math.round(Number(row.dataset.amount) * 100);
+  }
+  const cells = table.tFoot.rows[0].cells;
+  cells[0].textContent = needle ? 'Matching expenses' : _societyRange === 'all' ? 'Total till today' : 'Total this month';
+  cells[1].textContent = fmtCur(total / 100);
+}
+
+document.addEventListener('click', event => {
+  document.querySelectorAll('.sc-tools[open]').forEach(menu => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+});
+
 function renderSocietiesPage() {
   const main = document.getElementById('main');
   if (!main) return;
-  const moneyStyle = "font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-0.02em";
   const sortSocietyMembersForDisplay = (members = []) => {
     const parseUnitValue = (value) => {
       const text = String(value || '').trim();
@@ -20813,7 +20835,7 @@ function renderSocietiesPage() {
       : (selected.payment_status?.paid_members || []).filter((member) => visibleMemberIds.has(String(member.id)));
     const pendingMembers = isAllTime
       ? visibleMembers.filter((member) => Number(member.total_contributed || 0) <= 0)
-      : (selected.payment_status?.pending_members || []).filter((member) => visibleMemberIds.has(String(member.id)));
+      : (selected.payment_status?.pending_members || []).filter(member => visibleMemberIds.has(String(member.id)) && Number(member.selected_month_pending) > 0);
     const paymentRequests = Array.isArray(selected.payment_requests) ? selected.payment_requests : [];
     const pendingPaymentRequests = Array.isArray(selected.pending_payment_requests) ? selected.pending_payment_requests : [];
     const requestSearchNeedle = _societyRequestSearch.trim().toLowerCase();
@@ -20847,9 +20869,6 @@ function renderSocietiesPage() {
     const scopeExpenses = isAllTime ? (selected.expenses || []) : (selected.month_expenses || []);
     const scopeExpenseRows = scopeExpenses.filter((entry) => normalizeSocietyEntryTypeClient(entry?.entry_type || 'expense') === 'expense');
     const scopeExpenseTotal = scopeExpenseRows.reduce((sum, entry) => sum + societyEntryTypeAmount(entry), 0);
-    const collectionPct = dueTotal > 0 ? Math.max(0, Math.min(100, Math.round((collectedTotal / dueTotal) * 100))) : 0;
-    const donutCollectedPct = Math.max(0, Math.min(100, Math.round(((collectedTotal || 0) / Math.max((collectedTotal || 0) + (spentTotal || 0), 1)) * 100)));
-    const donutStyle = `background:conic-gradient(#248f5b 0 ${donutCollectedPct}%, #c83b2b ${donutCollectedPct}% 100%)`;
     const reportRows = (selected.month_summary || []).map((row) => `
       <tr>
         <td>${escHtml(societyMonthLabel(row.month_key))}</td>
@@ -20861,139 +20880,97 @@ function renderSocietiesPage() {
       </tr>`).join('');
     const allTimeMax = Math.max(1, ...(selected.month_summary || []).flatMap((row) => [Number(row.collected || 0), Number(row.spent || 0)]));
     const chartBars = (selected.month_summary || []).map((row) => {
-      const collectPct = Math.max(6, Math.round((Number(row.collected || 0) / allTimeMax) * 100));
-      const spendPct = Math.max(6, Math.round((Number(row.spent || 0) / allTimeMax) * 100));
+      const collectPct = Math.max(0, Math.round((Number(row.collected || 0) / allTimeMax) * 100));
+      const spendPct = Math.max(0, Math.round((Number(row.spent || 0) / allTimeMax) * 100));
       return `
         <div style="display:grid;grid-template-columns:1fr;align-items:end;justify-items:center;gap:8px;min-width:140px">
           <div style="width:100%;display:flex;align-items:flex-end;justify-content:center;gap:14px;height:180px">
-            <div title="Collected ${fmtCur(row.collected || 0)}" style="width:64px;height:${collectPct}%;min-height:${Number(row.collected || 0) > 0 ? '10px' : '2px'};border-radius:10px 10px 4px 4px;background:#248f5b"></div>
-            <div title="Expenses ${fmtCur(row.spent || 0)}" style="width:64px;height:${spendPct}%;min-height:${Number(row.spent || 0) > 0 ? '10px' : '2px'};border-radius:10px 10px 4px 4px;background:#c83b2b"></div>
+            <div title="Collected ${fmtCur(row.collected || 0)}" style="width:44px;height:${collectPct}%;min-height:${Number(row.collected || 0) > 0 ? '2px' : '0px'};border-radius:10px 10px 4px 4px;background:#1b5e3f"></div>
+            <div title="Expenses ${fmtCur(row.spent || 0)}" style="width:44px;height:${spendPct}%;min-height:${Number(row.spent || 0) > 0 ? '2px' : '0px'};border-radius:10px 10px 4px 4px;background:#d97706"></div>
           </div>
           <div style="font-size:12px;font-weight:700;color:var(--t2)">${escHtml(societyMonthLabel(row.month_key))}</div>
         </div>`;
     }).join('');
 
-    const mapPreset = getSocietyMapPreset(selected.society || {});
+
     const showMapPermission = selected.society?.show_map_in_portal !== false;
     if (!showMapPermission && _societyMembersView === 'map') _societyMembersView = 'list';
-    const tabItems = [
-      ['overview', 'Overview'],
-      ['members', 'Members'],
-      ['matrix', 'Matrix'],
-      ['requests', `Member Requests${pendingPaymentRequests.length ? ` <span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;margin-left:8px;border-radius:999px;background:${_societyTab === 'requests' ? 'rgba(255,255,255,.2)' : '#fff6db'};color:${_societyTab === 'requests' ? '#fff' : '#b87807'};font-size:12px;font-weight:900">${pendingPaymentRequests.length}</span>` : ''}`],
-      ['elections', `Elections${Array.isArray(selected.elections) && selected.elections.length ? ` <span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;margin-left:8px;border-radius:999px;background:${_societyTab === 'elections' ? 'rgba(255,255,255,.2)' : '#e9f5ef'};color:${_societyTab === 'elections' ? '#fff' : '#1f734c'};font-size:12px;font-weight:900">${selected.elections.length}</span>` : ''}`],
-      ['functions', `Functions${Array.isArray(selected.functions) && selected.functions.length ? ` <span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;margin-left:8px;border-radius:999px;background:${_societyTab === 'functions' ? 'rgba(255,255,255,.2)' : '#eef4ff'};color:${_societyTab === 'functions' ? '#fff' : '#4869b7'};font-size:12px;font-weight:900">${selected.functions.length}</span>` : ''}`],
-      ['expenses', 'Expenses'],
-      ['balances', 'Balances'],
-      ['report', 'Report'],
-    ];
-    const tabsHtml = tabItems.map(([key, label]) => `
-      <button
-        class="chip ${_societyTab === key ? 'active' : ''}"
-        style="${_societyTab === key ? 'background:#1f734c;color:#fff;border-color:#1f734c;' : ''}"
-        onclick="setSocietyTab('${key}')">${label}</button>`).join('');
-    const quickActionButtons = [
-      `<button class="trip-icon-btn" title="Month PDF" aria-label="Month PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="downloadSocietyMonthPdf()"><span class="trip-icon-btn-glyph" style="font-size:13px">&#128196;</span></button>`,
-      `<button class="trip-icon-btn" title="Mobile Month PDF" aria-label="Mobile Month PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="downloadSocietyMobileMonthPdf()"><span class="trip-icon-btn-glyph" style="font-size:12px">&#128241;</span></button>`,
-      ...(showMapPermission ? [
-        `<button class="trip-icon-btn" title="Map PDF" aria-label="Map PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="printSocietyDesktopMapPdf()"><span class="trip-icon-btn-glyph" style="font-size:10px">MAP</span></button>`,
-        `<button class="trip-icon-btn" title="Mobile Map PDF" aria-label="Mobile Map PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="printSocietyMobileMapPdf()"><span class="trip-icon-btn-glyph" style="font-size:10px">MOB</span></button>`,
-      ] : []),
-      `<button class="trip-icon-btn" title="Members PDF" aria-label="Members PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="downloadSocietyMembersPdf('all')"><span class="trip-icon-btn-glyph" style="font-size:11px">M</span></button>`,
-      `<button class="trip-icon-btn" title="Paid Members PDF" aria-label="Paid Members PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="downloadSocietyMembersPdf('paid')"><span class="trip-icon-btn-glyph" style="font-size:11px">P</span></button>`,
-      `<button class="trip-icon-btn" title="Unpaid Members PDF" aria-label="Unpaid Members PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="downloadSocietyMembersPdf('unpaid')"><span class="trip-icon-btn-glyph" style="font-size:11px">U</span></button>`,
-      `<button class="trip-icon-btn" title="Matrix PDF" aria-label="Matrix PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="downloadSocietyMatrixPdf()"><span class="trip-icon-btn-glyph" style="font-size:13px">&#9638;</span></button>`,
-      `<button class="trip-icon-btn" title="Expenses PDF" aria-label="Expenses PDF" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff" onclick="downloadSocietyExpensesPdf()"><span class="trip-icon-btn-glyph" style="font-size:13px">&#8377;</span></button>`,
-    ].join('');
-
-    const overviewSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Payment Status · ${escHtml(monthLabel)}</div>
-      <div class="card" style="padding:0;overflow:hidden">
-        <div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);border-bottom:1px solid var(--border-l)">
-          <div style="padding:18px 22px">
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">Who Paid — ${escHtml(monthLabel)}</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">At-a-glance payment status</div>
-          </div>
-          <div style="padding:18px 22px;border-left:1px solid var(--border-l)">
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">This Month</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">Collection vs expenses</div>
-          </div>
-        </div>
-        <div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);align-items:stretch">
-          <div style="padding:20px 22px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">
-            <div style="border:1px solid #bfe8d1;background:#f1fbf5;border-radius:16px;padding:16px 18px;max-height:420px;display:flex;flex-direction:column;min-height:0">
-              <div style="font-size:12px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#17784a">&#10003; Paid (${paidMembers.length})</div>
-              <div style="display:grid;gap:12px;margin-top:14px;overflow:auto;padding-right:4px">
-                ${paidMembers.length ? paidMembers.map((member) => `
-                  <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
-                    <div>
-                      <div style="font-weight:800;color:var(--t1)">${escHtml(societyMemberDisplayLabel(member))}</div>
-                      <div style="font-size:12px;color:var(--t3)">${escHtml(member.unit_label || '-')}</div>
-                    </div>
-                    <div style="font-weight:800;color:#17784a">${fmtCur(member.selected_month_amount || 0)}</div>
-                  </div>`).join('') : '<div style="font-size:13px;color:var(--t3)">No paid members yet.</div>'}
-              </div>
+    const tabsHtml = [
+      ['overview','Overview'], ['members','Members'], ['matrix','Matrix'],
+      ['requests','Requests', pendingPaymentRequests.length], ['elections','Elections',selected.elections?.length],
+      ['functions','Functions',selected.functions?.length], ['expenses','Expenses'], ['balances','Balances'], ['report','Report'],
+    ].map(([key, label, count]) => `<button aria-pressed="${_societyTab === key}" onclick="setSocietyTab('${key}')">${label}${count ? `<b>${count}</b>` : ''}</button>`).join('');
+    const tools = [
+      ['Edit society', `showSocietyModal(${Number(selected.society.id)})`, 'M13 5H4v15h15v-9 M9 15l1-4L19 2l3 3-9 9z'],
+      ['Refresh', 'loadSocieties()', 'M20 10a8 8 0 1 0 0 5 M20 4v6h-6'],
+      ['Add member', 'showSocietyMemberModal()', 'M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M2 20v-2a6 5 0 0 1 12 0v2 M16 9h6m-3-3v6'],
+      ['Add expense', 'showSocietyExpenseModal()', 'M14 20H4V4h14v7 M8 8h6m-6 4h4 M16 17h6m-3-3v6'],
+      ['Month PDF', 'downloadSocietyMonthPdf()', 'M3 5h18v16H3z M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2'],
+      ['Mobile month PDF', 'downloadSocietyMobileMonthPdf()', 'M6 2h12v20H6z M6 7h12 M9 11h1m4 0h1m-6 3h1m4 0h1 M11 19h2'],
+      ...(showMapPermission ? [['Map PDF', 'printSocietyDesktopMapPdf()', 'M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3z M9 3v15m6-12v15'],
+      ['Mobile map PDF', 'printSocietyMobileMapPdf()', 'M5 2h14v20H5z M12 15s-4-4-4-6a4 4 0 1 1 8 0c0 2-4 6-4 6z M12 9h.01 M11 19h2']] : []),
+      ['Members PDF', "downloadSocietyMembersPdf('all')", 'M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M2 21v-2a7 5 0 0 1 14 0v2 M16 3a4 4 0 0 1 0 8m2 4q4 1 4 6'],
+      ['Paid PDF', "downloadSocietyMembersPdf('paid')", 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7'],
+      ['Unpaid PDF', "downloadSocietyMembersPdf('unpaid')", 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2'],
+      ['Matrix PDF', 'downloadSocietyMatrixPdf()', 'M3 3h18v18H3z M3 9h18M3 15h18M9 3v18m6-18v18'],
+      ['Expenses PDF', 'downloadSocietyExpensesPdf()', 'M4 3h16v18l-4-2-4 2-4-2-4 2z M8 8h8m-8 4h5'],
+      ['Report PDF', 'downloadSocietyReportPdf()', 'M3 3v18h18 M8 16v-5m5 5V5m5 11V8'],
+      ['Custom PDF', 'showSocietyCustomPdfModal()', 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10 M7 4h4v4H7z M13 10h4v4h-4z M7 16h4v4H7z'],
+    ].map(([label, action, path]) => `<button onclick="this.closest('details').open=false;${action}"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>${label}</button>`).join('');
+    const count = visibleMembers.length;
+    const percent = count ? Math.round(100 * paidMembers.length / count) : 0;
+    const pendingView = societyOverviewMode === 'pending';
+    const roster = sortSocietyMembersForDisplay(pendingView ? pendingMembers : paidMembers);
+    const maxFlow = Math.max(1, collectedTotal, spentTotal);
+    const overviewSection = () => `
+      <div class="sc-overview">
+        <section>
+          <div class="sc-line">
+            <div><h2>Who paid · ${escHtml(periodLabel)}</h2>
+              <small>${paidMembers.length} paid · ${pendingMembers.length} pending${isAllTime ? '' : ' · tap a member to record payment'}</small>
             </div>
-            <div style="border:1px solid #f1c3bb;background:#fff5f2;border-radius:16px;padding:16px 18px;max-height:420px;display:flex;flex-direction:column;min-height:0">
-              <div style="font-size:12px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#d64735">&#8987; Pending (${pendingMembers.length})</div>
-              <div style="display:grid;gap:12px;margin-top:14px;overflow:auto;padding-right:4px">
-                ${pendingMembers.length ? pendingMembers.map((member) => `
-                  <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
-                    <div>
-                      <div style="font-weight:800;color:var(--t1)">${escHtml(societyMemberDisplayLabel(member))}</div>
-                      <div style="font-size:12px;color:var(--t3)">${escHtml(member.unit_label || '-')}</div>
-                    </div>
-                    <div style="font-weight:800;color:#d64735">${fmtCur(member.selected_month_pending || 0)} due</div>
-                  </div>`).join('') : '<div style="font-size:13px;color:var(--t3)">No pending members for this month.</div>'}
-              </div>
+            <div class="sc-toggle">
+              <button aria-pressed="${!pendingView}" onclick="societyOverviewMode='paid';renderSocietiesPage()">Paid · ${paidMembers.length}</button>
+              <button aria-pressed="${pendingView}" onclick="societyOverviewMode='pending';renderSocietiesPage()">Pending · ${pendingMembers.length}</button>
             </div>
           </div>
-          <div style="padding:20px 22px;border-left:1px solid var(--border-l);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
-            <div style="width:184px;height:184px;border-radius:50%;${donutStyle};display:flex;align-items:center;justify-content:center">
-              <div style="width:126px;height:126px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
-                <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--t3);font-weight:800">Collected</div>
-                <div style="font-size:28px;font-weight:900;color:var(--green);margin-top:6px">${donutCollectedPct}%</div>
-              </div>
-            </div>
-            <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;font-size:13px;color:var(--t2)">
-              <span><span style="display:inline-block;width:10px;height:10px;background:#248f5b;border-radius:2px;margin-right:6px"></span>Collected</span>
-              <span><span style="display:inline-block;width:10px;height:10px;background:#c83b2b;border-radius:2px;margin-right:6px"></span>Expenses</span>
-            </div>
+          <div class="sc-people">${roster.map(member => {
+            const amount = isAllTime ? member.total_contributed : pendingView ? member.selected_month_pending : member.selected_month_amount;
+            return `<button class="sc-person" ${isAllTime ? 'disabled' : `onclick="showSocietyContributionModal(${Number(member.id)})"`}>
+              ${societyAvatar(member)}<span>${escHtml(member.member_name)}<small>Unit ${escHtml(member.unit_label || '—')}</small></span>
+              <strong class="${pendingView ? 'sc-red' : ''}">${fmtCur(amount || 0)}</strong>
+            </button>`;
+          }).join('') || `<small>No ${pendingView ? 'pending' : 'paid'} members for this period.</small>`}</div>
+        </section>
+        <aside>
+          <h2>${isAllTime ? 'All time' : 'This month'}</h2>
+          <div class="sc-progress">
+            <div class="sc-ring" style="--paid:${percent}%"><div><b>${percent}%</b><small>members paid</small></div></div>
+            <div>${paidMembers.length} of ${count} units paid<br><span class="sc-red">${pendingMembers.length} pending</span><br>${Math.max(0,count-paidMembers.length-pendingMembers.length)} with nothing due</div>
           </div>
-        </div>
+          ${[['Collected', collectedTotal], ['Spent', spentTotal]].map(([label,amount], i) => `
+            <div class="sc-line"><small>${label}</small><strong class="${i ? 'sc-red' : ''}">${fmtCur(amount)}</strong></div>
+            <div class="sc-track"><i style="width:${Math.max(0,amount/maxFlow*100)}%;background:${i ? '#c54432' : '#1b5e3f'}"></i></div>`).join('')}
+          <div class="sc-line"><b>${balanceTotal >= 0 ? 'Surplus' : 'Deficit'}</b><strong class="${balanceTotal < 0 ? 'sc-red' : ''}">${fmtCur(balanceTotal)}</strong></div>
+          ${!isAllTime ? '<button class="btn btn-p" style="width:100%;margin-top:14px" onclick="societyReminderDialog()">WhatsApp reminders</button>' : ''}
+        </aside>
       </div>`;
-
-    const membersSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Members & Contributions</div>
+    const membersSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid var(--border-l)">
-          <div>
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">Members</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">${isAllTime ? 'Member contributions from start till today' : `Monthly dues for ${escHtml(monthLabel)}`}</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            ${showMapPermission ? `<button class="btn btn-s btn-sm" onclick="setSocietyMembersView('map')">Map View</button>` : ''}
-            ${pendingPaymentRequests.length ? `<button class="btn btn-s btn-sm" onclick="setSocietyTab('requests')">${pendingPaymentRequests.length} Pending Request${pendingPaymentRequests.length === 1 ? '' : 's'}</button>` : `<button class="btn btn-s btn-sm" onclick="setSocietyTab('requests')">Open Member Requests</button>`}
-            <button class="btn btn-s btn-sm" onclick="showSocietyExcelImportModal()">Import Excel</button>
-            <button class="btn btn-p btn-sm" onclick="showSocietyMemberModal()">+ Add Member</button>
-          </div>
-        </div>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;padding:14px 22px;border-bottom:1px solid var(--border-l)">
-          <select class="fi" style="max-width:180px" onchange="setSocietyMemberFilter(this.value)">
-            <option value="all" ${_societyMemberFilter === 'all' ? 'selected' : ''}>All Members</option>
-            <option value="paid" ${_societyMemberFilter === 'paid' ? 'selected' : ''}>Paid</option>
-            <option value="pending" ${_societyMemberFilter === 'pending' ? 'selected' : ''}>Pending</option>
-            <option value="not_set" ${_societyMemberFilter === 'not_set' ? 'selected' : ''}>No due set</option>
-          </select>
+        <div class="sc-toolbar">
+          <input class="fi" value="${escHtml(_societyMemberSearch)}" oninput="setSocietyMemberSearch(this.value)" placeholder="Name, unit or phone">
+          <div class="sc-toggle">${[['all','All'],['paid','Paid'],['pending','Pending'],['not_set','No due']].map(([key,label]) => `<button aria-pressed="${_societyMemberFilter === key}" onclick="setSocietyMemberFilter('${key}')">${label}</button>`).join('')}</div>
           <label class="fi" style="display:flex;align-items:center;gap:8px;max-width:180px;padding:0 12px;cursor:pointer">
             <input type="checkbox" ${_societyShowInactiveMembers ? 'checked' : ''} onchange="setSocietyShowInactiveMembers(this.checked)">
             <span>Show inactive</span>
           </label>
-          <input class="fi" style="max-width:260px" value="${escHtml(_societyMemberSearch)}" oninput="setSocietyMemberSearch(this.value)" placeholder="Search name or unit...">
+          ${showMapPermission ? `<button class="btn btn-s btn-sm" onclick="setSocietyMembersView('map')">Map</button>` : ''}
+          <button class="btn btn-s btn-sm" onclick="showSocietyExcelImportModal()">Import Excel</button>
+          <button class="btn btn-p btn-sm" onclick="showSocietyMemberModal()">+ Add member</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Member</th><th>Property</th><th>Unit</th><th>Phone</th><th style="text-align:right">${isAllTime ? 'Total Paid' : `${escHtml(monthLabel)} Paid`}</th><th style="text-align:right">${isAllTime ? 'Monthly Due' : 'Dues'}</th><th>Status</th><th class="td-m">Actions</th></tr></thead>
+            <thead><tr><th>Member</th><th>Unit</th><th>Phone</th><th style="text-align:right">${isAllTime ? 'Total Paid' : `${escHtml(monthLabel)} Paid`}</th><th style="text-align:right">${isAllTime ? 'Monthly Due' : 'Dues'}</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead>
             <tbody>
               ${filteredMembers.length ? filteredMembers.map((member) => {
                 const status = String(member.selected_month_status || '');
@@ -21019,14 +20996,13 @@ function renderSocietiesPage() {
                   : `<span class="badge" style="background:var(--bg2);color:var(--t3)">No Due</span>`;
                 return `
                   <tr>
-                    <td><div style="font-weight:800;color:var(--t1)">${escHtml(societyMemberDisplayLabel(member))}</div></td>
-                    <td>${escHtml(member.property_type === 'shop' ? 'Shop' : 'Home')}</td>
-                    <td>${escHtml(member.unit_label || '-')}</td>
+                    <td><div class="sc-title">${societyAvatar(member)}${escHtml(societyMemberDisplayLabel(member))}</div></td>
+                    <td>${escHtml(member.unit_label || '-')}<small>${member.property_type === 'shop' ? 'Shop' : 'Home'}</small></td>
                     <td>${escHtml(societyMemberPhoneDisplay(member))}</td>
-                    <td style="text-align:right;font-weight:800;color:${paid > 0 ? 'var(--green)' : 'var(--t2)'}">${fmtCur(paid)}</td>
-                    <td style="text-align:right;font-weight:800;color:${isAllTime ? 'var(--t1)' : (pending > 0 ? 'var(--red)' : 'var(--t1)')}">${fmtCur(due)}</td>
+                    <td data-label="${isAllTime ? 'Total paid' : 'Paid'}" style="text-align:right;font-weight:800;color:${paid > 0 ? 'var(--green)' : 'var(--t2)'}">${fmtCur(paid)}</td>
+                    <td data-label="${isAllTime ? 'Monthly due' : 'Dues'}" style="text-align:right;font-weight:800;color:${isAllTime ? 'var(--t1)' : (pending > 0 ? 'var(--red)' : 'var(--t1)')}">${fmtCur(due)}</td>
                     <td>${statusChip}</td>
-                    <td style="white-space:nowrap">
+                    <td><div class="sc-member-actions">
                       ${societyMemberPhoneList(member)[0] ? `<button class="trip-icon-btn" title="Open Society Portal" aria-label="Open Society Portal" onclick='openSocietyPortalForPhone(${JSON.stringify(String(societyMemberPhoneList(member)[0] || ''))})'>
                         <svg class="tenant-action-icon" viewBox="0 0 24 24" aria-hidden="true">
                           <path d="M14 3h7v7"></path>
@@ -21034,17 +21010,17 @@ function renderSocietiesPage() {
                           <path d="M21 14v4a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h4"></path>
                         </svg>
                       </button>` : ''}
-                      <button class="trip-icon-btn" title="Update Month Contribution" aria-label="Update Month Contribution" onclick="showSocietyContributionModal(${Number(member.id)})"><span class="trip-icon-btn-glyph">&#8377;</span></button>
+                      <button class="btn btn-s btn-sm" onclick="showSocietyContributionModal(${Number(member.id)})">+ Pay</button>
                       <button class="trip-icon-btn" title="Download Member PDF" aria-label="Download Member PDF" onclick="downloadSocietyMemberPdf(${Number(member.id)})"><span class="trip-icon-btn-glyph" style="font-size:11px">PDF</span></button>
                       <button class="trip-icon-btn" title="Edit Member" aria-label="Edit Member" onclick="showSocietyMemberModal(${Number(member.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button>
-                      <button class="trip-icon-btn danger" title="Delete Member" aria-label="Delete Member" onclick="deleteSocietyMember(${Number(member.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button>
+                      <button class="trip-icon-btn danger" title="Delete Member" aria-label="Delete Member" onclick="deleteSocietyMember(${Number(member.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button></div>
                     </td>
                   </tr>`;
-              }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--t3)">No members match this filter.</td></tr>'}
+              }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--t3)">No members match this filter.</td></tr>'}
             </tbody>
             <tfoot>
               <tr style="background:#edf8f1">
-                <td colspan="4" style="font-weight:900;color:var(--t1)">Total</td>
+                <td colspan="3" style="font-weight:900;color:var(--t1)">Total</td>
                 <td style="text-align:right;font-weight:900;color:var(--green)">${fmtCur(collectedTotal)}</td>
                 <td style="text-align:right;font-weight:900;color:var(--t1)">${fmtCur(dueTotal)}</td>
                 <td colspan="2"></td>
@@ -21054,76 +21030,12 @@ function renderSocietiesPage() {
         </div>
       </div>`;
 
-    const matrixMonthTotals = (selected.matrix_months || []).map((monthKey) => {
-      const monthTotal = filteredMembers.reduce((sum, member) => Math.round((sum + Number((member.contributions_by_month || {})[monthKey] || 0)) * 100) / 100, 0);
-      return `<th style="position:sticky;top:0;z-index:4;text-align:right;background:#edf8f1;font-weight:900;color:var(--green);white-space:nowrap">${fmtCur(monthTotal)}</th>`;
-    }).join('');
-    const matrixGrandTotal = fmtCur(filteredMembers.reduce((sum, member) => Math.round((sum + Number(member.total_contributed || 0)) * 100) / 100, 0));
-
-    const matrixSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">All Months Matrix</div>
-      <div class="card" style="padding:0;overflow:hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid var(--border-l)">
-          <div>
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">All Months Matrix</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">Every member × every month</div>
-          </div>
-          <select class="fi" style="max-width:180px" onchange="setSocietyMemberFilter(this.value)">
-            <option value="all" ${_societyMemberFilter === 'all' ? 'selected' : ''}>All Members</option>
-            <option value="paid" ${_societyMemberFilter === 'paid' ? 'selected' : ''}>Paid</option>
-            <option value="pending" ${_societyMemberFilter === 'pending' ? 'selected' : ''}>Pending</option>
-            <option value="not_set" ${_societyMemberFilter === 'not_set' ? 'selected' : ''}>No due set</option>
-          </select>
-        </div>
-        <div class="table-wrap" style="max-height:72vh;overflow:auto">
-          <table>
-            <thead>
-              <tr>
-                <th style="position:sticky;left:0;top:0;z-index:6;background:#edf8f1;min-width:220px">Total</th>
-                ${matrixMonthTotals}
-                <th style="position:sticky;top:0;z-index:4;text-align:right;background:#edf8f1;font-weight:900;color:var(--green);white-space:nowrap">${matrixGrandTotal}</th>
-              </tr>
-              <tr>
-                <th style="position:sticky;left:0;top:39px;z-index:6;background:#eef9f4;min-width:220px">Member</th>
-                ${(selected.matrix_months || []).map((monthKey) => `<th style="position:sticky;top:39px;z-index:4;text-align:right;background:#eef9f4;white-space:nowrap">${escHtml(societyMonthLabel(monthKey))}</th>`).join('')}
-                <th style="position:sticky;top:39px;z-index:4;text-align:right;background:#eef9f4;white-space:nowrap">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${filteredMembers.length ? filteredMembers.map((member) => `
-                <tr>
-                  <td style="position:sticky;left:0;z-index:3;background:#fff;min-width:220px">
-                    <div style="font-weight:800;color:var(--t1);line-height:1.2">${escHtml(societyMemberDisplayLabel(member))}</div>
-                    <div style="font-size:12px;color:var(--t3);margin-top:3px">${escHtml(member.unit_label || '-')}</div>
-                  </td>
-                  ${(selected.matrix_months || []).map((monthKey) => {
-                    const value = Number((member.contributions_by_month || {})[monthKey] || 0);
-                    return `<td style="text-align:right">${value > 0 ? `<span class="badge" style="background:#eaf8ef;color:var(--green);font-weight:800">${fmtCur(value)}</span>` : `<span class="badge" style="background:#fff3f1;color:#d8a3a0">₹0</span>`}</td>`;
-                  }).join('')}
-                  <td style="text-align:right;font-weight:900;color:var(--green)">${fmtCur(member.total_contributed || 0)}</td>
-                </tr>`).join('') : '<tr><td colspan="99" style="text-align:center;color:var(--t3)">No members to show in matrix.</td></tr>'}
-            </tbody>
-            <tfoot>
-              <tr style="background:#edf8f1">
-                <td style="font-weight:900">Total</td>
-                ${(selected.matrix_months || []).map((monthKey) => {
-                  const monthTotal = filteredMembers.reduce((sum, member) => Math.round((sum + Number((member.contributions_by_month || {})[monthKey] || 0)) * 100) / 100, 0);
-                  return `<td style="text-align:right;font-weight:900;color:var(--green)">${fmtCur(monthTotal)}</td>`;
-                }).join('')}
-                <td style="text-align:right;font-weight:900;color:var(--green)">${fmtCur(filteredMembers.reduce((sum, member) => Math.round((sum + Number(member.total_contributed || 0)) * 100) / 100, 0))}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>`;
-
-    const matrixSectionEnhanced = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">All Months Matrix</div>
+    const matrixSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
         <div class="society-matrix-toolbar">
           <div class="society-matrix-toolbar-copy">
-            <div class="society-matrix-title">All Months Matrix</div>
-            <div class="society-matrix-subtitle">Every member x every month</div>
+            <div class="society-matrix-title">Payment matrix</div>
+            <div class="society-matrix-subtitle">Every member · every month</div>
           </div>
           <div class="society-matrix-filters">
             <label class="society-matrix-filter">
@@ -21170,7 +21082,7 @@ function renderSocietiesPage() {
                   </td>
                   ${(selected.matrix_months || []).map((monthKey) => {
                     const value = Number((member.contributions_by_month || {})[monthKey] || 0);
-                    return `<td style="text-align:right"><button class="badge" onclick="showSocietyContributionModal(${Number(member.id)}, '${monthKey}')" style="border:none;cursor:pointer;min-width:76px;justify-content:center;background:${value > 0 ? '#eaf8ef' : '#fff3f1'};color:${value > 0 ? 'var(--green)' : '#d8a3a0'};font-weight:800;padding:4px 10px">${value > 0 ? fmtCur(value) : '₹0'}</button></td>`;
+                    return `<td style="text-align:right"><button class="sc-cell ${value>0?'paid':''}" aria-label="${escHtml(member.member_name)} ${monthKey}" onclick="showSocietyContributionModal(${Number(member.id)}, '${monthKey}')">${value > 0 ? fmtCur(value) : '+'}</button></td>`;
                   }).join('')}
                   <td style="text-align:right;font-weight:900;color:var(--green)">${fmtCur(member.total_contributed || 0)}</td>
                 </tr>`).join('') : '<tr><td colspan="99" style="text-align:center;color:var(--t3)">No members to show in matrix.</td></tr>'}
@@ -21179,54 +21091,7 @@ function renderSocietiesPage() {
         </div>
       </div>`;
 
-    const expensesSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Expenses · ${escHtml(monthLabel)}</div>
-      <div class="card" style="padding:0;overflow:hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid var(--border-l)">
-          <div>
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">Society Expenses</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">Recorded for ${escHtml(monthLabel)}</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-s btn-sm" onclick="showSocietyExcelImportModal('expenses')">Import Excel</button>
-            <button class="btn btn-p btn-sm" onclick="showSocietyExpenseModal()">+ Add Expense</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Date</th><th>Title</th><th>Category</th><th>Notes</th><th>Type</th><th>Paid By</th><th style="text-align:right">Amount</th><th class="td-m">Action</th></tr></thead>
-            <tbody>
-              ${((selected.month_expenses || []).filter((entry) => normalizeSocietyEntryTypeClient(entry?.entry_type || 'expense') === 'expense').length) ? (selected.month_expenses || []).filter((entry) => normalizeSocietyEntryTypeClient(entry?.entry_type || 'expense') === 'expense').map((expense) => `
-                <tr>
-                  <td>${fmtDate(expense.expense_date)}</td>
-                  <td>
-                    <strong>${escHtml(expense.title)}</strong>
-                    <div style="font-size:11px;color:var(--t3);margin-top:4px">${societyEntryTypeLabel(expense.entry_type)}${expense.attachment_path ? ` · <button type="button" class="society-attachment-link" onclick='showSocietyAttachmentViewer(${JSON.stringify(String(expense.attachment_path || ''))}, ${JSON.stringify(String(expense.attachment_name || expense.title || 'Attachment'))})'>Attachment</button> · ${expense.show_attachment_in_portal !== false ? 'Visible in portal' : 'Hidden in portal'}` : ''}</div>
-                  </td>
-                  <td>${expense.category ? `<span class="badge" style="background:#fff2cf;color:#b66a05">${escHtml(expense.category)}</span>` : '-'}</td>
-                  <td>${escHtml(expense.notes || '—')}</td>
-                  <td><span class="badge" style="${societyEntryTypeBadge(expense.entry_type)}">${societyEntryTypeLabel(expense.entry_type)}</span></td>
-                  <td>${expense.paid_by_member_name ? escHtml(expense.paid_by_member_name) : '-'}</td>
-                  <td style="text-align:right;font-weight:900;color:${normalizeSocietyEntryTypeClient(expense.entry_type || 'expense') === 'balance_add' ? 'var(--green)' : 'var(--red)'}">${fmtCur(societyEntryTypeAmount(expense))}</td>
-                  <td style="white-space:nowrap">
-                    <button class="trip-icon-btn" title="Edit Expense" aria-label="Edit Expense" onclick="showSocietyExpenseModal(${Number(expense.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button>
-                    <button class="trip-icon-btn danger" title="Delete Expense" aria-label="Delete Expense" onclick="deleteSocietyExpense(${Number(expense.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button>
-                  </td>
-                </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--t3)">No society expenses in this month.</td></tr>'}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="6" style="text-align:right;color:var(--t3)">Total expenses this month</td>
-                <td style="text-align:right;font-weight:900;color:var(--red)">${fmtCur(scopeExpenseTotal)}</td>
-                <td></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>`;
-
-    const expensesSectionEnhanced = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Expenses · ${escHtml(periodLabel)}</div>
+    const expensesSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid var(--border-l)">
           <div>
@@ -21234,35 +21099,35 @@ function renderSocietiesPage() {
             <div style="font-size:12px;color:var(--t3);margin-top:4px">${isAllTime ? 'Recorded from start till today' : `Recorded for ${escHtml(monthLabel)}`}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input class="fi" type="search" placeholder="Search expenses" style="max-width:195px" oninput="filterSocietyExpenseRows(this.value)">
             <button class="btn btn-s btn-sm" onclick="showSocietyExcelImportModal('expenses')">Import Excel</button>
             <button class="btn btn-p btn-sm" onclick="showSocietyExpenseModal()">+ Add Expense</button>
           </div>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Date</th><th>Title</th><th>Category</th><th>Notes</th><th>Type</th><th>Paid By</th><th style="text-align:right">Amount</th><th class="td-m">Action</th></tr></thead>
+            <thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Paid by</th><th style="text-align:right">Amount</th><th>Actions</th></tr></thead>
             <tbody>
               ${scopeExpenseRows.length ? scopeExpenseRows.map((expense) => `
-                <tr>
+                <tr data-amount="${Number(societyEntryTypeAmount(expense))}">
                   <td>${fmtDate(expense.expense_date)}</td>
                   <td>
-                    <strong>${escHtml(expense.title)}</strong>
+                    <b>${escHtml(expense.title)}</b>
+                    ${expense.notes ? `<small>${escHtml(expense.notes)}</small>` : ''}
                     <div style="font-size:11px;color:var(--t3);margin-top:4px">${societyEntryTypeLabel(expense.entry_type)}${expense.attachment_path ? ` · <button type="button" class="society-attachment-link" onclick='showSocietyAttachmentViewer(${JSON.stringify(String(expense.attachment_path || ''))}, ${JSON.stringify(String(expense.attachment_name || expense.title || 'Attachment'))})'>Attachment</button> · ${expense.show_attachment_in_portal !== false ? 'Visible in portal' : 'Hidden in portal'}` : ''}</div>
                   </td>
                   <td>${expense.category ? `<span class="badge" style="background:#fff2cf;color:#b66a05">${escHtml(expense.category)}</span>` : '-'}</td>
-                  <td>${escHtml(expense.notes || '—')}</td>
-                  <td><span class="badge" style="${societyEntryTypeBadge(expense.entry_type)}">${societyEntryTypeLabel(expense.entry_type)}</span></td>
                   <td>${expense.paid_by_member_name ? escHtml(expense.paid_by_member_name) : '-'}</td>
                   <td style="text-align:right;font-weight:900;color:${normalizeSocietyEntryTypeClient(expense.entry_type || 'expense') === 'balance_add' ? 'var(--green)' : 'var(--red)'}">${fmtCur(societyEntryTypeAmount(expense))}</td>
                   <td style="white-space:nowrap">
                     <button class="trip-icon-btn" title="Edit Expense" aria-label="Edit Expense" onclick="showSocietyExpenseModal(${Number(expense.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button>
                     <button class="trip-icon-btn danger" title="Delete Expense" aria-label="Delete Expense" onclick="deleteSocietyExpense(${Number(expense.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button>
                   </td>
-                </tr>`).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--t3)">No society expenses ${isAllTime ? 'yet' : 'in this month'}.</td></tr>`}
+                </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--t3)">No society expenses ${isAllTime ? 'yet' : 'in this month'}.</td></tr>`}
             </tbody>
             <tfoot>
               <tr>
-                <td colspan="6" style="text-align:right;color:var(--t3)">${isAllTime ? 'Total till today' : 'Total this month'}</td>
+                <td colspan="4" style="text-align:right;color:var(--t3)">${isAllTime ? 'Total till today' : 'Total this month'}</td>
                 <td style="text-align:right;font-weight:900;color:var(--red)">${fmtCur(scopeExpenseTotal)}</td>
                 <td></td>
               </tr>
@@ -21271,8 +21136,7 @@ function renderSocietiesPage() {
         </div>
       </div>`;
 
-    const balancesSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Balances · ${escHtml(periodLabel)}</div>
+    const balancesSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
         <div style="padding:20px 22px;border-bottom:1px solid var(--border-l);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <div>
@@ -21282,6 +21146,11 @@ function renderSocietiesPage() {
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-p btn-sm" onclick="showSocietyExpenseModal(null, { entry_type: 'balance_add', force_entry_type: 'balance_add' })">+ Add Balance Entry</button>
           </div>
+        </div>
+        <div class="sc-totals">
+          <div><small>Owed to members</small><strong>${fmtCur(selected.totals?.member_owed_gross_total || 0)}</strong></div>
+          <div><small>Settled</small><strong>${fmtCur(selected.totals?.member_settled_total || 0)}</strong></div>
+          <div><small>Still to pay</small><strong>${fmtCur(selected.totals?.member_owed_total || 0)}</strong></div>
         </div>
         <div class="table-wrap">
           <table>
@@ -21341,12 +21210,11 @@ function renderSocietiesPage() {
         </div>
       </div>`;
 
-    const reportSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Collection vs Expense Report</div>
+    const reportSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
         <div style="padding:18px 22px;border-bottom:1px solid var(--border-l);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <div>
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">All-Time Report</div>
+            <h2>Collection vs expenses</h2>
             <div style="font-size:12px;color:var(--t3);margin-top:4px">Full history of collections and expenses</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -21354,41 +21222,11 @@ function renderSocietiesPage() {
             <button class="btn btn-s btn-sm" onclick="downloadSocietyReportPdf()">Report PDF</button>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:18px 18px 4px">
-          ${(() => {
-            const formatCompactAmount = (value) => {
-              const numValue = Number(value || 0);
-              if (!Number.isFinite(numValue)) return '₹0';
-              const absValue = Math.abs(numValue);
-              const sign = numValue < 0 ? '-' : '';
-              const withSuffix = (scaled, suffix) => {
-                const text = Number.isInteger(scaled) ? String(scaled.toFixed(0)) : scaled.toFixed(2).replace(/\.?0+$/, '');
-                return `₹${sign}${text} ${suffix}`.trim();
-              };
-              if (absValue >= 10000000) return withSuffix((absValue / 10000000), 'Cr');
-              if (absValue >= 100000) return withSuffix((absValue / 100000), 'L');
-              if (absValue >= 1000) return withSuffix((absValue / 1000), 'K');
-              return `₹${sign}${absValue % 1 === 0 ? absValue.toFixed(0) : absValue.toFixed(2).replace(/\.?0+$/, '')}`;
-            };
-            return `
-          <div style="background:#eaf8ef;border-radius:16px;padding:16px 14px;text-align:center;min-height:118px;display:flex;flex-direction:column;justify-content:center;overflow:hidden">
-            <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#248f5b;font-weight:800">Total Collected</div>
-            <div style="font-size:26px;font-weight:900;color:#18784a;margin-top:6px;line-height:1.05;letter-spacing:-0.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${moneyStyle}">${formatCompactAmount(selected.totals?.overall_collected || 0)}</div>
-          </div>
-          <div style="background:#fff3f1;border-radius:16px;padding:16px 14px;text-align:center;min-height:118px;display:flex;flex-direction:column;justify-content:center;overflow:hidden">
-            <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#d64735;font-weight:800">Total Expenses</div>
-            <div style="font-size:26px;font-weight:900;color:#d64735;margin-top:6px;line-height:1.05;letter-spacing:-0.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${moneyStyle}">${formatCompactAmount(selected.totals?.overall_spent || 0)}</div>
-          </div>
-          <div style="background:${Number(selected.totals?.overall_balance || 0) >= 0 ? '#eef8f0' : '#fff3f1'};border-radius:16px;padding:16px 14px;text-align:center;min-height:118px;display:flex;flex-direction:column;justify-content:center;overflow:hidden">
-            <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:${Number(selected.totals?.overall_balance || 0) >= 0 ? '#248f5b' : '#d64735'};font-weight:800">Net Balance</div>
-            <div style="font-size:26px;font-weight:900;color:${Number(selected.totals?.overall_balance || 0) >= 0 ? '#18784a' : '#d64735'};margin-top:6px;line-height:1.05;letter-spacing:-0.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${moneyStyle}">${formatCompactAmount(selected.totals?.overall_balance || 0)}</div>
-          </div>
-          <div style="background:#eef8f0;border-radius:16px;padding:16px 14px;text-align:center;min-height:118px;display:flex;flex-direction:column;justify-content:center;overflow:hidden">
-            <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#248f5b;font-weight:800">Owed to Members</div>
-            <div style="font-size:26px;font-weight:900;color:#18784a;margin-top:6px;line-height:1.05;letter-spacing:-0.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${moneyStyle}">${formatCompactAmount(selected.totals?.member_owed_total || 0)}</div>
-          </div>
-            `;
-          })()}
+        <div class="sc-totals">
+          <div><small>Total collected</small><strong>${fmtCur(selected.totals?.overall_collected || 0)}</strong></div>
+          <div><small>Total expenses</small><strong class="sc-red">${fmtCur(selected.totals?.overall_spent || 0)}</strong></div>
+          <div><small>Net balance</small><strong>${fmtCur(selected.totals?.overall_balance || 0)}</strong></div>
+          <div><small>Owed to members</small><strong>${fmtCur(selected.totals?.member_owed_total || 0)}</strong></div>
         </div>
         <div style="padding:18px 18px 8px">
           <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:20px;overflow:auto;padding:18px 8px 10px;border-top:1px solid var(--border-l);border-bottom:1px solid var(--border-l)">
@@ -21396,7 +21234,7 @@ function renderSocietiesPage() {
           </div>
           <div style="display:flex;gap:16px;justify-content:center;font-size:13px;color:var(--t2);margin-top:14px">
             <span><span style="display:inline-block;width:10px;height:10px;background:#248f5b;border-radius:2px;margin-right:6px"></span>Collected</span>
-            <span><span style="display:inline-block;width:10px;height:10px;background:#c83b2b;border-radius:2px;margin-right:6px"></span>Expenses</span>
+            <span><span style="display:inline-block;width:10px;height:10px;background:#d97706;border-radius:2px;margin-right:6px"></span>Expenses</span>
           </div>
         </div>
         <div class="table-wrap">
@@ -21417,35 +21255,15 @@ function renderSocietiesPage() {
         </div>
       </div>`;
 
-    const requestsSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Member Payment Requests</div>
+    const requestsSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid var(--border-l)">
-          <div>
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">All Member Payment Requests</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">Review requests from all months and all members for this society.</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span class="badge" style="background:#fff6db;color:#b87807">${pendingPaymentRequests.length} Pending</span>
-            <span class="badge" style="background:#eef9f4;color:var(--green)">${paymentRequests.filter((item) => String(item.status || '').toLowerCase() === 'approved').length} Approved</span>
-            <span class="badge" style="background:#fff1ee;color:#d64735">${paymentRequests.filter((item) => String(item.status || '').toLowerCase() === 'rejected').length} Rejected</span>
-          </div>
-        </div>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;padding:14px 22px;border-bottom:1px solid var(--border-l)">
-          <select class="fi" style="max-width:220px" onchange="setSocietyRequestFilter(this.value)">
-            <option value="all" ${_societyRequestFilter === 'all' ? 'selected' : ''}>All Requests</option>
-            <option value="pending" ${_societyRequestFilter === 'pending' ? 'selected' : ''}>Pending Approval</option>
-            <option value="approved" ${_societyRequestFilter === 'approved' ? 'selected' : ''}>Approved</option>
-            <option value="rejected" ${_societyRequestFilter === 'rejected' ? 'selected' : ''}>Rejected</option>
-          </select>
+        <div class="sc-toolbar">
+          <div class="sc-toggle">${['all','pending','approved','rejected'].map(key => `<button aria-pressed="${_societyRequestFilter === key}" onclick="setSocietyRequestFilter('${key}')">${key[0].toUpperCase()+key.slice(1)} ${key === 'all' ? paymentRequests.length : paymentRequests.filter(r => r.status === key).length}</button>`).join('')}</div>
           <input class="fi" style="max-width:320px" value="${escHtml(_societyRequestSearch)}" oninput="setSocietyRequestSearch(this.value)" placeholder="Search member, unit, month or note...">
-          <div style="display:flex;align-items:center;padding:0 4px;font-size:12px;color:var(--t3)">
-            Showing ${filteredPaymentRequests.length} of ${paymentRequests.length} request${paymentRequests.length === 1 ? '' : 's'}
-          </div>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Member</th><th>Month</th><th style="text-align:right">Amount</th><th>Paid On</th><th>Requested</th><th>Status</th><th>Notes</th><th>Payment Screenshot</th><th class="td-m">Actions</th></tr></thead>
+            <thead><tr><th>Member</th><th>Month</th><th>Amount</th><th>Notes and proof</th><th>Status</th></tr></thead>
             <tbody>
               ${filteredPaymentRequests.length ? filteredPaymentRequests.map((request) => {
                 const member = allMembers.find((item) => String(item.id) === String(request.member_id)) || {};
@@ -21458,39 +21276,35 @@ function renderSocietiesPage() {
                 const requestedOn = request.requested_at || request.created_at || null;
                 return `
                   <tr>
-                    <td>
-                      <div style="font-weight:800;color:var(--t1)">${escHtml(societyMemberDisplayLabel(member))}</div>
-                    <div style="font-size:12px;color:var(--t3);margin-top:4px">${escHtml(member.unit_label || '-')}${societyMemberPhoneList(member).length ? ` · ${escHtml(societyMemberPhoneDisplay(member))}` : ''}</div>
-                  </td>
-                    <td>${escHtml(societyMonthLabel(request.month_key || ''))}</td>
-                    <td style="text-align:right;font-weight:800;color:var(--green)">${fmtCur(request.requested_amount || 0)}</td>
-                    <td>${request.requested_paid_on ? escHtml(fmtDate(request.requested_paid_on)) : '-'}</td>
-                    <td>${requestedOn ? escHtml(fmtDate(requestedOn)) : '-'}</td>
-                    <td>${statusChip}</td>
-                    <td style="max-width:260px">
+                    <td><div class="sc-title">${societyAvatar(member)}
+                      <div>${escHtml(societyMemberDisplayLabel(member))}<small>${escHtml(member.unit_label || '-')} · ${escHtml(societyMemberPhoneDisplay(member))}</small></div>
+                    </div></td>
+                    <td>${escHtml(societyMonthLabel(request.month_key || ''))}
+                      <small>Paid ${request.requested_paid_on ? escHtml(fmtDate(request.requested_paid_on)) : '-'}</small>
+                      ${requestedOn ? `<small>Requested ${escHtml(fmtDate(requestedOn))}</small>` : ''}</td>
+                    <td style="text-align:right"><strong>${fmtCur(request.requested_amount || 0)}</strong></td>
+                    <td style="max-width:280px">
                       <div style="font-size:13px;color:var(--t2)">${escHtml(request.member_note || '—')}</div>
                       ${request.review_note ? `<div style="font-size:12px;color:var(--t3);margin-top:4px">Review: ${escHtml(request.review_note)}</div>` : ''}
-                    </td>
-                    <td>${request.has_payment_screenshot
+                      ${request.has_payment_screenshot
                       ? `<a class="society-attachment-link" href="/api/societies/payment-requests/${Number(request.id)}/screenshot" target="_blank" rel="noopener">View screenshot</a>`
                       : `<span style="font-size:12px;color:var(--t3)">No screenshot</span>`}</td>
-                    <td style="white-space:nowrap">
+                    <td style="white-space:nowrap">${statusChip}
                       ${status === 'pending'
                         ? `
                           <button class="trip-icon-btn" title="Approve Request" aria-label="Approve Request" onclick="reviewSocietyPaymentRequest(${Number(request.id)}, 'approved')"><span class="trip-icon-btn-glyph">&#10003;</span></button>
                           <button class="trip-icon-btn danger" title="Reject Request" aria-label="Reject Request" onclick="reviewSocietyPaymentRequest(${Number(request.id)}, 'rejected')"><span class="trip-icon-btn-glyph">&#10005;</span></button>
                         `
-                        : `<span style="font-size:12px;color:var(--t3)">${status === 'approved' ? 'Approved' : 'Rejected'}</span>`}
+                        : ''}
                     </td>
                   </tr>`;
-              }).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--t3)">No member payment requests match the current filters.</td></tr>'}
+              }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--t3)">No member payment requests match the current filters.</td></tr>'}
             </tbody>
           </table>
         </div>
       </div>`;
 
-    const electionsSection = `
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Society Elections</div>
+    const electionsSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid var(--border-l)">
           <div>
@@ -21557,104 +21371,57 @@ function renderSocietiesPage() {
                   </div>
                 </div>
               </div>`;
-          }).join('') : '<div class="card" style="padding:24px;color:var(--t3)">No elections created yet.</div>'}
+          }).join('') : '<div class="sc-empty"><h2>No elections yet</h2>Choose candidates, set voting dates and let members vote in the portal.</div>'}
         </div>
       </div>`;
 
-    const mapSection = `
+    const mapSection = () => `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--t3);font-weight:800;padding-left:4px">Members Map View</div>
         <button class="btn btn-s btn-sm" onclick="setSocietyMembersView('list')">Back To Members</button>
       </div>
       ${renderSocietyMapSection(selected)}`;
-    const functionsSection = renderSocietyFunctionsSection(selected);
-    const activeSection = _societyTab === 'members'
-      ? (_societyMembersView === 'map' ? mapSection : membersSection)
-      : _societyTab === 'matrix'
-      ? matrixSectionEnhanced
-      : _societyTab === 'requests'
-      ? requestsSection
-      : _societyTab === 'elections'
-      ? electionsSection
-      : _societyTab === 'functions'
-      ? functionsSection
-      : _societyTab === 'expenses'
-      ? expensesSectionEnhanced
-      : _societyTab === 'balances'
-      ? balancesSection
-      : _societyTab === 'report'
-      ? reportSection
-      : overviewSection;
+    const sections = {
+      overview: overviewSection,
+      members: _societyMembersView === 'map' ? mapSection : membersSection,
+      matrix: matrixSection,
+      requests: requestsSection,
+      elections: electionsSection,
+      functions: () => renderSocietyFunctionsSection(selected),
+      expenses: expensesSection,
+      balances: balancesSection,
+      report: reportSection,
+    };
+    const activeSection = (sections[_societyTab] || overviewSection)();
 
+    const bankDetails = societyBankDetailsHtml(selected.society);
     return `
-      <div style="display:grid;gap:14px">
-        <div style="border-radius:28px;padding:18px 20px 18px;background:
-          linear-gradient(135deg, rgba(11,78,45,0.96), rgba(40,139,86,0.96)),
-          radial-gradient(circle at top left, rgba(255,255,255,0.08), transparent 32%);
-          box-shadow:0 24px 54px rgba(22,66,46,0.24);position:relative;overflow:hidden">
-          <div style="position:absolute;inset:0;opacity:.16;background-image:
-            linear-gradient(rgba(255,255,255,.28) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255,255,255,.28) 1px, transparent 1px);
-            background-size:34px 34px;pointer-events:none"></div>
-          <div style="position:relative;display:grid;grid-template-columns:minmax(220px,1fr) minmax(420px,1.7fr);gap:14px;align-items:start">
-            <div style="display:flex;flex-direction:column;justify-content:flex-start;min-width:0;padding-top:2px">
-              <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.72);font-weight:800">Society</div>
-            <div style="font-size:18px;line-height:1.05;font-weight:900;color:#fff;margin-top:6px">${escHtml(selected.society?.name || 'Society')}</div>
-            <div style="font-size:12px;color:rgba(255,255,255,.75);margin-top:6px">${escHtml(selected.society?.location || 'Location not added yet')}</div>
-            <div style="font-size:11px;color:rgba(255,255,255,.72);margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span>Start month:</span>
-              <strong style="color:#fff">${selected.society?.start_month ? escHtml(societyMonthLabel(selected.society.start_month)) : 'Not set'}</strong>
-              ${_userRole === 'admin' ? '<button class="trip-icon-btn" title="Edit Society" aria-label="Edit Society" style="width:28px;height:28px;min-width:28px;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.18);color:#fff" onclick="showSocietyModal(' + Number(selected.society?.id || 0) + ')"><span class="trip-icon-btn-glyph">&#9998;</span></button>' : ''}
+      <header class="sc-hero">
+        <div class="sc-line">
+          <div class="sc-identity">
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13M10 21v-7h4v7"/></svg>
+            <div><small>Society</small>
+              <select aria-label="Selected society" onchange="openSociety(this.value)">${societyOptions}</select>
+              <button onclick="showSocietyModal(${Number(selected.society.id)})">Start month · ${selected.society.start_month ? escHtml(societyMonthLabel(selected.society.start_month)) : 'Not set — set it'}</button>
             </div>
           </div>
-            <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap">
-              <div style="display:flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)">
-                <button class="chip ${!isAllTime ? 'active' : ''}" onclick="setSocietyRange('month')" style="${!isAllTime ? 'background:#ffffff;color:#175d3e;border-color:#ffffff;' : 'background:transparent;color:#fff;border-color:rgba(255,255,255,.16);'}min-width:74px">Month</button>
-                <button class="chip ${isAllTime ? 'active' : ''}" onclick="setSocietyRange('all')" style="${isAllTime ? 'background:#ffffff;color:#175d3e;border-color:#ffffff;' : 'background:transparent;color:#fff;border-color:rgba(255,255,255,.16);'}min-width:84px">All Time</button>
-              </div>
-              <label style="display:flex;align-items:center;gap:10px;padding:0 14px;height:38px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16);color:#fff;min-width:205px;max-width:250px;opacity:${isAllTime ? '.55' : '1'}">
-                <span style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.7);font-weight:800">Month</span>
-                <input class="fi" type="month" value="${escHtml(_societyMonth)}" onchange="changeSocietyMonth(this.value)" ${isAllTime ? 'disabled' : ''} ${selected.society?.start_month ? `min="${escHtml(selected.society.start_month)}"` : ''} style="background:transparent;border:none;box-shadow:none;padding:0;color:#fff;font-weight:800">
-              </label>
-              <div style="display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)">${quickActionButtons}</div>
-              <div style="display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)">
-                <button class="trip-icon-btn" title="Add Member" aria-label="Add Member" style="width:36px;height:36px;min-width:36px;background:#ffffff;border-color:#ffffff;color:#175d3e" onclick="showSocietyMemberModal()"><span class="trip-icon-btn-glyph" style="font-size:14px">&#128101;</span></button>
-                <button class="trip-icon-btn" title="Add Expense" aria-label="Add Expense" style="width:36px;height:36px;min-width:36px;background:#ffffff;border-color:#ffffff;color:#175d3e" onclick="showSocietyExpenseModal()"><span class="trip-icon-btn-glyph" style="font-size:14px">&#8377;</span></button>
-                <button class="trip-icon-btn" title="Edit Society" aria-label="Edit Society" style="width:36px;height:36px;min-width:36px;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);color:#fff" onclick="showSocietyModal(${Number(selected.society?.id || 0)})"><span class="trip-icon-btn-glyph">&#9998;</span></button>
-              </div>
-            </div>
-          </div>
-          <div style="position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px">
-            <div style="padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);min-height:82px">
-              <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.7);font-weight:800">Members</div>
-              <div style="font-size:20px;font-weight:900;color:#fff;line-height:1;margin-top:5px">${Number(selected.totals?.member_count || 0)}</div>
-              <div style="font-size:11px;color:rgba(255,255,255,.72);margin-top:5px">registered units</div>
-            </div>
-            <div style="padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);min-height:82px">
-              <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.7);font-weight:800">Collected</div>
-              <div style="font-size:20px;font-weight:900;color:#d6ffe6;line-height:1;margin-top:5px;${moneyStyle}">${fmtCur(collectedTotal)}</div>
-              <div style="font-size:11px;color:rgba(255,255,255,.72);margin-top:5px">${isAllTime ? `${paidMembers.length}/${Number(selected.totals?.member_count || 0)} ever paid` : `${paidMembers.length}/${Number(selected.totals?.member_count || 0)} paid`}</div>
-              <div style="height:6px;border-radius:999px;background:rgba(255,255,255,.14);margin-top:8px;overflow:hidden"><div style="height:100%;width:${collectionPct}%;background:#9be0b8"></div></div>
-            </div>
-            <div style="padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);min-height:82px">
-              <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.7);font-weight:800">Spent</div>
-              <div style="font-size:20px;font-weight:900;color:#ffd3cc;line-height:1;margin-top:5px;${moneyStyle}">${fmtCur(spentTotal)}</div>
-              <div style="font-size:11px;color:rgba(255,255,255,.72);margin-top:5px">${Number(scopeExpenses.length)} expense(s)</div>
-            </div>
-            <div style="padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);min-height:82px">
-              <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.7);font-weight:800">Balance</div>
-              <div style="font-size:20px;font-weight:900;color:${balanceTotal >= 0 ? '#d6ffe6' : '#ffd3cc'};line-height:1;margin-top:5px;${moneyStyle}">${fmtCur(balanceTotal)}</div>
-              <div style="font-size:11px;color:rgba(255,255,255,.72);margin-top:5px">${isAllTime ? 'all-time net balance' : (balanceTotal >= 0 ? 'monthly surplus' : 'monthly deficit')}</div>
-              ${!isAllTime ? `<div style="font-size:11px;color:rgba(255,255,255,.82);margin-top:6px">Till now: <strong style="color:${overallBalanceTotal >= 0 ? '#d6ffe6' : '#ffd3cc'};font-weight:900;${moneyStyle}">${fmtCur(overallBalanceTotal)}</strong></div>` : ''}
-            </div>
+          <div class="sc-controls">
+            <div class="sc-toggle"><button aria-pressed="${!isAllTime}" onclick="setSocietyRange('month')">Month</button><button aria-pressed="${isAllTime}" onclick="setSocietyRange('all')">All time</button></div>
+            <input type="month" aria-label="Contribution month" value="${escHtml(_societyMonth)}" onchange="changeSocietyMonth(this.value)" ${isAllTime ? 'disabled' : ''} min="${escHtml(selected.society.start_month || '')}">
+            <button aria-label="Bank details" title="Bank details" onclick="${bankDetails ? 'const panel=document.querySelector(\'.sc-bank details\');panel.open=!panel.open' : `showSocietyModal(${Number(selected.society.id)})`}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 9h20L12 3 2 9ZM5 11v8m7-8v8m7-8v8M2 21h20"/></svg><span>Bank details</span></button>
+            <details class="sc-tools"><summary aria-label="Tools" title="Tools"><span>Tools ▾</span><b aria-hidden="true">⋯</b></summary><div>${tools}</div></details>
+            <button class="sc-add" title="Add society" aria-label="Add society" onclick="showSocietyModal()"><b aria-hidden="true">+</b><span>Add society</span></button>
           </div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:nowrap;align-items:center;overflow-x:auto;overflow-y:hidden;padding-bottom:2px;scrollbar-width:none;-ms-overflow-style:none">
-          ${tabsHtml}
+        <div class="sc-stats">
+          <div><small>Members</small><b>${Number(selected.totals?.member_count ?? count)}</b>registered units</div>
+          <div><small>Collected</small><b>${fmtCur(collectedTotal)}</b><div class="sc-line"><div class="sc-track"><i style="width:${percent}%"></i></div>${paidMembers.length}/${count} paid</div></div>
+          <div><small>Spent</small><b>${fmtCur(spentTotal)}</b>${scopeExpenseRows.length} expense${scopeExpenseRows.length === 1 ? '' : 's'} ${isAllTime ? 'all time' : 'this month'}</div>
+          <div><small>Balance</small><b>${fmtCur(balanceTotal)}</b>${balanceTotal < 0 ? 'deficit' : 'surplus'}${isAllTime ? '' : ` · all-time ${fmtCur(overallBalanceTotal)}`}</div>
         </div>
-        ${societyBankDetailsHtml(selected.society)}
-        ${activeSection}
-      </div>`;
+      </header>
+      <div class="sc-bank">${bankDetails}</div>
+      <div class="sc-panel"><nav class="sc-tabs">${tabsHtml}</nav><div class="sc-body sc-${escHtml(_societyTab)}-tab">${activeSection}</div></div>`;
   })() : `
     <div class="card" style="padding:36px;text-align:center">
       <div style="font-size:22px;font-weight:800;color:var(--t1)">Create your first society</div>
@@ -21662,38 +21429,21 @@ function renderSocietiesPage() {
       <button class="btn btn-p" style="margin-top:16px" onclick="showSocietyModal()">+ Add Society</button>
     </div>`;
 
+  const search = main.contains(document.activeElement) ? document.activeElement : null;
+  const searchHandler = search?.getAttribute('oninput');
   main.innerHTML = `
-    <div class="tab-content">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-        <div>
-          <div style="font-size:28px;font-weight:800;color:var(--t1);line-height:1.1">Societies</div>
-          <div style="font-size:14px;color:var(--t2);margin-top:6px">Manage monthly contributions and society expenses in one place.</div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-s btn-sm" onclick="loadSocieties()">Refresh</button>
-          <button class="btn btn-p btn-sm" onclick="showSocietyModal()">+ Add Society</button>
-        </div>
-      </div>
-      <div class="card" style="padding:14px 16px;margin-bottom:16px">
-        <div style="display:grid;grid-template-columns:minmax(220px, 360px) 1fr;gap:12px;align-items:center">
-          <label style="display:flex;flex-direction:column;gap:6px;min-width:0">
-            <span style="font-size:11px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.08em">Selected Society</span>
-            <select class="fi" onchange="if(this.value){openSociety(this.value)}" ${_societiesList.length ? '' : 'disabled'}>
-              ${societyOptions}
-            </select>
-          </label>
-          ${selected ? `
-            <div style="display:flex;justify-content:flex-end;gap:18px;flex-wrap:wrap">
-              <div><div style="font-size:10px;color:var(--t3);text-transform:uppercase">Members</div><div style="font-size:16px;font-weight:800;color:var(--t1)">${Number(selected.totals?.member_count || 0)}</div></div>
-              <div><div style="font-size:10px;color:var(--t3);text-transform:uppercase">Collected</div><div style="font-size:16px;font-weight:800;color:var(--green);${moneyStyle}">${fmtCur(selected.totals?.overall_collected || 0)}</div></div>
-              <div><div style="font-size:10px;color:var(--t3);text-transform:uppercase">Spent</div><div style="font-size:16px;font-weight:800;color:var(--red);${moneyStyle}">${fmtCur(selected.totals?.overall_spent || 0)}</div></div>
-              <div><div style="font-size:10px;color:var(--t3);text-transform:uppercase">Balance</div><div style="font-size:16px;font-weight:800;color:${Number(selected.totals?.overall_balance || 0) >= 0 ? 'var(--green)' : 'var(--red)'};${moneyStyle}">${fmtCur(selected.totals?.overall_balance || 0)}</div></div>
-            </div>` : '<div style="font-size:13px;color:var(--t3);text-align:right">Add a society to begin.</div>'}
-        </div>
-      </div>
+    <div class="tab-content sc-page">
       ${_societiesLoading ? '<div class="card" style="padding:34px;text-align:center;color:var(--t3)">Loading societies...</div>' : `<div class="societies-main">${detailBlock}</div>`}
     </div>`;
   repairMojibakeInNode(main);
+  const rail = main.querySelector('.sc-tabs');
+  const current = rail?.querySelector('[aria-pressed="true"]');
+  if (current) rail.scrollLeft = current.offsetLeft - (rail.clientWidth - current.offsetWidth) / 2;
+  if (searchHandler) {
+    const replacement = Array.from(main.querySelectorAll('input[oninput]')).find(el => el.getAttribute('oninput') === searchHandler);
+    replacement?.focus({preventScroll:true});
+    if (replacement?.selectionStart != null) replacement.setSelectionRange(search.selectionStart, search.selectionEnd);
+  }
   if (!_societiesLoading) setupSocietyMapInteractions();
   if (_schoolKidTab === 'class') {
     Array.from(main.querySelectorAll('div,section')).forEach((node) => {
@@ -21789,7 +21539,6 @@ function societyBankFieldsHtml(society) {
     <label class="fl">Bank name<input class="fi" id="societyBankName" maxlength="120" value="${escHtml(b.bank_name||'')}"></label>
     <label class="fl">Account number<input class="fi" id="societyAccountNumber" maxlength="80" value="${escHtml(b.account_number||'')}"></label>
     <label class="fl">Customer number<input class="fi" id="societyCustomerNumber" maxlength="80" value="${escHtml(b.customer_number||'')}"></label>
-    <label class="fl">Date of establishment<input class="fi" id="societyEstablishedDate" type="date" value="${escHtml(b.established_date||'')}"></label>
     <label class="fl full">Payment QR image (PNG, JPEG or WebP, up to 5 MB)<input class="fi" type="file" id="societyQrFile" accept="image/png,image/jpeg,image/webp" onchange="previewSocietyQr()"></label>
     <input type="hidden" id="societyQrPath" value="${escHtml(b.qr_image_path||'')}">
     <div class="fl full"><img id="societyQrPreview" src="${escHtml(b.qr_image_path||'')}" alt="Society payment QR preview" style="width:150px;height:150px;object-fit:contain;${b.qr_image_path?'':'display:none'}"><button type="button" class="btn btn-g btn-sm" onclick="clearSocietyQr()">Remove QR image</button></div>`;
@@ -21812,12 +21561,17 @@ function showSocietyModal(id = null) {
     ['raman_enclave_v1','Raman Enclave Layout'],
   ].map(([value, label]) => `<option value="${escHtml(value)}" ${String(society.map_layout_key || '') === String(value) ? 'selected' : ''}>${escHtml(label)}</option>`).join('');
   const floorPlotPreset = societyMapConfiguredFloorPlots(society, getSocietyMapPreset(society));
-  openModal(id ? 'Edit Society' : 'Add Society', `
-    <div class="fg">
+  openSocietyForm('society', id ? 'Edit society' : 'Add society', id ? [society.name, society.location].filter(Boolean).join(' · ') : 'Set up your society and member portal', `
+    <div class="sf-tabs">${['Basics','Bank & QR','Map & shops','Portal'].map(name => `<button type="button">${name}</button>`).join('')}</div>
+    <div class="fg sf-settings">
       <label class="fl full">Society Name *<input class="fi" id="societyName" value="${escHtml(society.name || '')}" placeholder="e.g. Green Avenue RWA"></label>
       <label class="fl full">Location<input class="fi" id="societyLocation" value="${escHtml(society.location || '')}" placeholder="e.g. Sector 22, Chandigarh"></label>
       <label class="fl">Start Month (optional)<input class="fi" type="month" id="societyStartMonth" value="${escHtml(society.start_month || '')}"></label>
-      ${societyBankFieldsHtml(society)}
+      <label class="fl">Date of establishment<input class="fi" id="societyEstablishedDate" type="date" value="${escHtml(society.bank_details?.established_date || '')}"></label>
+      <small class="full">Collections, reports and PDFs begin at the start month. Leave it blank to include all history.</small>
+    </div>
+    <div class="fg sf-settings">${societyBankFieldsHtml(society)}</div>
+    <div class="fg sf-settings">
       <label class="fl">Map Layout
         <select class="fi" id="societyMapLayout">${layoutOptions}</select>
       </label>
@@ -21837,16 +21591,14 @@ function showSocietyModal(id = null) {
       <label class="fl">Shop Summary Text
         <input class="fi" id="societyPdfShopsSummaryText" value="${escHtml(society.pdf_shops_summary_text || '')}" placeholder="e.g. Shops Total">
       </label>
+      <small class="full">List plot numbers to split them into ground, first and second floors. Shop settings apply to maps and PDF exports.</small>
+    </div>
+    <div class="fg sf-settings">
       <label class="fl full" style="display:flex;align-items:center;gap:10px;padding-top:4px">
         <input type="checkbox" id="societyShowElectionsInPortal" ${society.id ? (society.show_elections_in_portal !== false ? 'checked' : '') : 'checked'}>
         <span>Show elections tab in portal/mobile</span>
       </label>
-      <div style="grid-column:1 / -1;font-size:12px;color:var(--t3);line-height:1.5">If set, collections, expenses, balances, reports, and PDFs will start from this month for this society.</div>
-      <div style="grid-column:1 / -1;font-size:12px;color:var(--t3);line-height:1.5">Choose a map layout to show a clickable society map with house-wise payment status in web and mobile.</div>
-      <div style="grid-column:1 / -1;font-size:12px;color:var(--t3);line-height:1.5">Add any plot numbers here to split them into three stacked floors: Ground Floor, First Floor, and Second Floor. Clear a number to remove the split later.</div>
-      <div style="grid-column:1 / -1;font-size:12px;color:var(--t3);line-height:1.5">Turn shops off if you want the map to show houses only across the app and exported map PDFs.</div>
-      <div style="grid-column:1 / -1;font-size:12px;color:var(--t3);line-height:1.5">Choose whether PDF exports should show each shop separately or combine all visible shops into one summary row with your custom text.</div>
-      <div style="grid-column:1 / -1;font-size:12px;color:var(--t3);line-height:1.5">You can hide elections completely from the member portal/mobile app, or control visibility per election below.</div>
+      <small class="full">You can also control visibility for each election.</small>
     </div>
     <div class="fa" style="margin-top:16px">
       <button class="btn btn-p" onclick="saveSociety(${id || 'null'})">${id ? 'Update' : 'Add Society'}</button>
@@ -21908,27 +21660,27 @@ async function deleteSociety(id) {
 function showSocietyMemberModal(memberId = null) {
   const member = memberId ? ((_societyDetail?.members || []).find((item) => String(item.id) === String(memberId)) || {}) : {};
   const memberPhones = societyMemberPhoneList(member);
-  openModal(memberId ? 'Edit Society Member' : 'Add Society Member', `
+  openSocietyForm('member', memberId ? 'Edit member' : 'Add member', memberId ? [member.member_name, member.unit_label].filter(Boolean).join(' · ') : 'Set monthly dues and portal access', `
     <div class="fg">
       <label class="fl">Member Name *<input class="fi" id="societyMemberName" value="${escHtml(member.member_name || '')}"></label>
-      <label class="fl">Mobile Number(s)<input class="fi" id="societyMemberPhone" value="${escHtml(memberPhones.join(', '))}" placeholder="9876543210, 9123456780"></label>
-      <div style="font-size:12px;color:var(--t3);margin-top:-6px">Add one or more numbers separated by comma, line break, or semicolon. Any saved number can be used to log in.</div>
-      <label class="fl">House Number / Shop Name *<input class="fi" id="societyMemberUnit" value="${escHtml(member.unit_label || '')}"></label>
-      <label class="fl">Monthly Due *<input class="fi" type="number" step="0.01" min="0" id="societyMemberDue" value="${escHtml(String(member.monthly_due || 0))}"></label>
-      <label class="fl" style="display:flex;flex-direction:row;align-items:center;gap:10px;padding-top:6px">
-        <input type="checkbox" id="societyMemberActive" ${memberId ? (member.is_active !== false ? 'checked' : '') : 'checked'}>
-        <span>Active member</span>
-      </label>
-      <div style="font-size:12px;color:var(--t3);margin-top:-6px">Inactive members stay hidden unless they already have contribution in the selected period, and they cannot log in to the society portal.</div>
+      <label class="fl">House / shop no. *<input class="fi" id="societyMemberUnit" value="${escHtml(member.unit_label || '')}"></label>
       <label class="fl">Property Type
         <select class="fi" id="societyMemberType">
           <option value="home" ${String(member.property_type || 'home') === 'home' ? 'selected' : ''}>Home</option>
           <option value="shop" ${String(member.property_type || '') === 'shop' ? 'selected' : ''}>Shop</option>
         </select>
       </label>
+      <div class="fl full"><div class="sf-line">Mobile numbers <small>Any saved number can log in to the portal</small></div>
+        ${societyTagEditor('societyMemberPhone', memberPhones, 'Add mobile number')}
+      </div>
+      <label class="fl full">Monthly due<input class="fi" type="number" step="0.01" min="0" id="societyMemberDue" value="${escHtml(String(member.monthly_due || 0))}"></label>
+      <label class="fl full sf-switch"><span>Active member<small>Inactive members cannot sign in and stay hidden unless they paid during this period.</small></span>
+        <input type="checkbox" id="societyMemberActive" ${member.is_active !== false ? 'checked' : ''}>
+      </label>
     </div>
     <div class="fa" style="margin-top:16px">
       <button class="btn btn-p" onclick="saveSocietyMember(${memberId || 'null'})">${memberId ? 'Update' : 'Add Member'}</button>
+      ${memberId ? `<button class="btn btn-g" onclick="deleteSocietyMember(${Number(memberId)})">Delete member</button>` : ''}
       <button class="btn btn-g" onclick="closeModal()">Cancel</button>
     </div>`);
   bindModalSubmit(() => saveSocietyMember(memberId));
@@ -21936,7 +21688,7 @@ function showSocietyMemberModal(memberId = null) {
 
 async function saveSocietyMember(memberId = null) {
   if (!_selectedSocietyId) return;
-  const phoneNumbers = parseSocietyMemberPhoneInput(document.getElementById('societyMemberPhone')?.value || '');
+  const phoneNumbers = parseSocietyMemberPhoneInput(Array.from(document.querySelectorAll('#societyMemberPhone input'), input => input.value).join(','));
   const body = {
     member_name: document.getElementById('societyMemberName')?.value?.trim() || '',
     phone_number: phoneNumbers[0] || '',
@@ -21960,6 +21712,7 @@ async function deleteSocietyMember(memberId) {
   if (!await confirmDialog('Delete this member and all their monthly contributions?')) return;
   const result = await api(`/api/societies/${Number(_selectedSocietyId)}/members/${Number(memberId)}`, { method: 'DELETE' });
   if (!result?.success) { toast(result?.error || 'Could not delete member.', 'error'); return; }
+  if (document.querySelector('#modalContent.sf-member')) closeModal();
   toast('Member deleted', 'success');
   await loadSocieties();
 }
@@ -21990,26 +21743,83 @@ async function reviewSocietyPaymentRequest(requestId, decision) {
 
 window.refreshApprovalBadges = refreshApprovalBadges;
 
+function contributionHistory(member, start, selected, today, limit) {
+  const amounts = member?.contributions_by_month || {};
+  const monthIndex = key => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
+  const first = start || Object.keys(amounts).sort()[0] || selected;
+  const end = selected < today ? selected : today;
+  const count = Math.max(0, monthIndex(end) - monthIndex(first));
+  const paid = Object.keys(amounts).filter(key => key >= first && key < end && Number(amounts[key]) > 0).length;
+  const rows = [];
+  for (let i = 1; i <= Math.min(count, limit); i++) {
+    const n = monthIndex(end) - i;
+    const key = Math.floor(n / 12) + '-' + String(n % 12 + 1).padStart(2, '0');
+    rows.push({ key, amount: Number(amounts[key] || 0) });
+  }
+  return { rows, count, paid };
+}
+
 function showSocietyContributionModal(memberId, monthKey = _societyMonth) {
   const member = (_societyDetail?.members || []).find((item) => String(item.id) === String(memberId));
   if (!member) return;
   const targetMonth = monthKey || _societyMonth;
-  const monthValue = Number((member.contributions_by_month || {})[targetMonth] || 0);
-  const paidOnValue = targetMonth === _societyMonth
-    ? (normalizeInputDate(member.selected_month_paid_on) || todayStr())
-    : todayStr();
-  openModal(`Contribution - ${escHtml(societyMemberDisplayLabel(member))}`, `
+  const drafts = new Map();
+  function paymentFields(key) {
+    const record = _societyDetail.contributions?.find(item => String(item.member_id) === String(memberId) && item.month_key === key);
+    const current = key === _societyMonth;
+    const amount = record?.amount ?? member.contributions_by_month?.[key] ?? (current ? member.selected_month_amount : 0);
+    return {
+      amount: Number(amount) || (current && member.selected_month_due) || member.monthly_due || 0,
+      date: normalizeInputDate(record?.paid_on || (current ? member.selected_month_paid_on : '')) || todayStr(),
+      notes: record?.notes ?? (current ? member.selected_month_notes || '' : ''),
+    };
+  }
+  const initial = paymentFields(targetMonth);
+  openSocietyForm('payment', `Contribution - ${escHtml(societyMemberDisplayLabel(member))}`, 'Record a monthly payment', `
+    <section class="sf-history" aria-label="Payment history"></section>
     <div class="fg">
       <label class="fl">Month *<input class="fi" type="month" id="societyContributionMonth" value="${escHtml(targetMonth)}"></label>
-      <label class="fl">Amount *<input class="fi" type="number" step="0.01" min="0" id="societyContributionAmount" value="${escHtml(String(monthValue || (targetMonth === _societyMonth ? (member.selected_month_amount || member.selected_month_due || member.monthly_due || 0) : (member.monthly_due || 0))))}"></label>
-      <label class="fl">Paid On<input class="fi" type="date" id="societyContributionPaidOn" value="${escHtml(paidOnValue)}"></label>
-      <label class="fl full">Notes<textarea class="fi" rows="3" id="societyContributionNotes" placeholder="Optional note">${escHtml(member.selected_month_notes || '')}</textarea></label>
+      <label class="fl">Amount *<input class="fi" type="number" step="0.01" min="0" id="societyContributionAmount" value="${escHtml(String(initial.amount))}"></label>
+      <label class="fl">Paid On<input class="fi" type="date" id="societyContributionPaidOn" value="${escHtml(initial.date)}"></label>
+      <label class="fl full">Notes<textarea class="fi" rows="3" id="societyContributionNotes" placeholder="Optional note">${escHtml(initial.notes)}</textarea></label>
     </div>
     <div style="font-size:12px;color:var(--t3);margin-top:8px">Monthly due for this member is ${fmtCur(member.monthly_due || 0)}. Set amount to 0 if you want to remove this month's contribution entry.</div>
     <div class="fa" style="margin-top:16px">
       <button class="btn btn-p" onclick="saveSocietyContribution(${Number(memberId)})">Save Contribution</button>
       <button class="btn btn-g" onclick="closeModal()">Cancel</button>
     </div>`);
+  const month = document.getElementById('societyContributionMonth');
+  const panel = document.querySelector('#modalContent .sf-history');
+  function renderHistory(limit = 3) {
+    const key = month.value || _societyMonth;
+    const saved = Number(member.contributions_by_month?.[key] || 0);
+    const { rows, count, paid } = contributionHistory(member, _societyDetail.society.start_month, key, currentMonthStr(), limit);
+    panel.innerHTML = `
+      <div class="sf-line"><strong>Past payments</strong><span>${paid} of ${count} months recorded</span></div>
+      ${rows.map(row => `<div class="sf-line"><span>${escHtml(societyMonthLabel(row.key))}</span>
+        <b class="${row.amount > 0 ? 'recorded' : ''}">${row.amount > 0 ? 'Yes · ' + fmtCur(row.amount) : 'No'}</b></div>`).join('')}
+      ${count > 3 ? '<button type="button">' + (rows.length < count ? 'Show older months' : 'Show less') + '</button>' : ''}
+      <div class="sf-current">${escHtml(societyMonthLabel(key))} · ${saved > 0 ? 'Already recorded ' + fmtCur(saved) + '. Saving updates this payment.' : 'No payment recorded'}</div>`;
+    const more = panel.querySelector('button');
+    if (more) more.onclick = () => renderHistory(rows.length < count ? limit + 12 : 3);
+  }
+  let active = targetMonth;
+  const amount = document.getElementById('societyContributionAmount');
+  const date = document.getElementById('societyContributionPaidOn');
+  const notes = document.getElementById('societyContributionNotes');
+  month.addEventListener('input', () => {
+    const key = month.value || _societyMonth;
+    if (key === active) return;
+    drafts.set(active, { amount: amount.value, date: date.value, notes: notes.value });
+    active = key;
+    const fields = drafts.get(key) || paymentFields(key);
+    amount.value = fields.amount;
+    date.value = fields.date;
+    notes.value = fields.notes;
+    amount.dispatchEvent(new Event('input'));
+    renderHistory();
+  });
+  renderHistory();
   bindModalSubmit(() => saveSocietyContribution(memberId));
 }
 
@@ -22059,7 +21869,7 @@ function showSocietyExpenseModal(expenseId = null, defaults = {}) {
     `<option value="">-- No member --</option>`,
     ...members.map((member) => `<option value="${Number(member.id)}" ${paidByMemberId === String(member.id) ? 'selected' : ''}>${escHtml(societyMemberDisplayLabel(member))}</option>`),
   ].join('');
-  openModal(modalTitle, `
+  openSocietyForm('expense', modalTitle, _societyDetail.society.name, `
     <div class="fg">
       <label class="fl">Type
         <select class="fi" id="societyExpenseType">
@@ -22178,19 +21988,6 @@ async function deleteSocietyExpense(expenseId) {
   await loadSocieties();
 }
 
-function societyBankInput(name = '') {
-  return `<div style="display:flex;gap:8px;margin-top:6px">
-    <input class="fi" aria-label="Bank name" maxlength="120" placeholder="Bank name" value="${escHtml(name)}">
-    <button type="button" class="btn btn-g" onclick="this.parentElement.remove()">Remove</button>
-  </div>`;
-}
-
-function addSocietyBankInput() {
-  const list = document.getElementById('functionBanks');
-  list.insertAdjacentHTML('beforeend', societyBankInput());
-  list.lastElementChild.querySelector('input').focus();
-}
-
 function societyBankSelect(fn, entry, label) {
   const banks = [...new Set([...(fn.bank_accounts || []), entry.bank_name].filter(Boolean))];
   if (!banks.length) return '';
@@ -22205,8 +22002,8 @@ function societyBankSelect(fn, entry, label) {
 function showSocietyFunctionModal(functionId = null) {
   if (!_selectedSocietyId) return;
   const societyFunction = functionId ? ((_societyDetail?.functions || []).find((item) => String(item.id) === String(functionId)) || {}) : {};
-  openModal(functionId ? 'Edit Function' : 'Add Function', `
-    <div class="fg">
+  openSocietyForm('function', functionId ? 'Edit function' : 'Add function', 'Plan an event and track money in and out', `
+    <div class="sf-split"><div class="fg">
       <label class="fl full">Function Name *<input class="fi" id="societyFunctionName" value="${escHtml(societyFunction.function_name || '')}" placeholder="e.g. Navratri Celebration"></label>
       <label class="fl">Function Date *<input class="fi" type="date" id="societyFunctionDate" value="${escHtml(normalizeInputDate(societyFunction.function_date) || todayStr())}"></label>
       <label class="fl">Estimated Budget<input class="fi" type="number" step="0.01" min="0" id="societyFunctionBudget" value="${escHtml(String(societyFunction.estimated_budget ?? ''))}" placeholder="0.00"></label>
@@ -22219,13 +22016,13 @@ function showSocietyFunctionModal(functionId = null) {
         </select>
       </label>
       <div class="fl full">
-        <div style="display:flex;justify-content:space-between;align-items:center">Bank accounts
-          <button type="button" class="btn btn-g" onclick="addSocietyBankInput()">+ Add bank</button>
-        </div>
-        <div id="functionBanks">${(societyFunction.bank_accounts || []).map(societyBankInput).join('')}</div>
-        <small>Changes to bank names apply to new entries only.</small>
+        <div class="sf-line">Collect money into <small>Changes apply to new entries</small></div>
+        ${societyTagEditor('functionBanks', societyFunction.bank_accounts || [], '+ Add account')}
       </div>
-      <label class="fl full">Banner / Image
+      <label class="fl full">Notes<textarea class="fi" rows="2" id="societyFunctionNotes" placeholder="Optional — venue, timings, volunteers…">${escHtml(societyFunction.notes || '')}</textarea></label>
+    </div>
+    <div class="sf-side">
+      <label class="fl full"><b class="sf-kicker">Banner</b>
         <input class="fi" type="file" id="societyFunctionImage" accept="image/*,application/pdf">
       </label>
       ${societyFunction.image_path ? `
@@ -22236,7 +22033,13 @@ function showSocietyFunctionModal(functionId = null) {
         </div>` : `
         <input type="hidden" id="societyFunctionExistingImagePath" value="">
         <input type="hidden" id="societyFunctionExistingImageName" value="">`}
-      <label class="fl full">Notes<textarea class="fi" rows="3" id="societyFunctionNotes" placeholder="Optional notes">${escHtml(societyFunction.notes || '')}</textarea></label>
+      <b class="sf-kicker">Card preview</b>
+      <div class="sf-preview">
+        <div class="sc-title"><div class="sc-date"><span id="sfDay"></span><small id="sfMonth"></small></div>
+          <div><b id="sfName"></b><small id="sfStatus"></small></div></div>
+        <div class="sf-line">Budget <strong id="sfBudget"></strong></div><div class="sc-track"></div>
+      </div>
+    </div>
     </div>
     <div class="fa" style="margin-top:16px">
       <button class="btn btn-p" onclick="saveSocietyFunction(${functionId || 'null'})">${functionId ? 'Update Function' : 'Create Function'}</button>
@@ -22359,15 +22162,15 @@ function showSocietyFunctionExpenseModal(functionId, expenseId = null) {
   if (!_selectedSocietyId) return;
   const societyFunction = ((_societyDetail?.functions || []).find((item) => String(item.id) === String(functionId)) || {});
   const expense = expenseId ? ((societyFunction.expenses || []).find((item) => String(item.id) === String(expenseId)) || {}) : {};
-  openModal(expenseId ? 'Edit Function Expense' : `Add Expense · ${escHtml(societyFunction.function_name || 'Function')}`, `
-    <div class="fg">
+  openSocietyForm('expense', expenseId ? 'Edit expense' : 'Add expense', [societyFunction.function_name, fmtDate(societyFunction.function_date)].join(' · '), `
+    <div class="fg sf-payment">
       <label class="fl">Expense Date *<input class="fi" type="date" id="societyFunctionExpenseDate" value="${escHtml(normalizeInputDate(expense.expense_date) || todayStr())}"></label>
       <label class="fl">Amount *<input class="fi" type="number" step="0.01" min="0.01" id="societyFunctionExpenseAmount" value="${escHtml(String(expense.amount ?? ''))}"></label>
       <label class="fl full">Title *<input class="fi" id="societyFunctionExpenseTitle" value="${escHtml(expense.title || '')}" placeholder="e.g. Sound system"></label>
-      <label class="fl">Category<input class="fi" id="societyFunctionExpenseCategory" value="${escHtml(expense.category || '')}" placeholder="e.g. Decor"></label>
+      <label class="fl full">Category<input class="fi" id="societyFunctionExpenseCategory" value="${escHtml(expense.category || '')}" placeholder="Choose below or enter a category"></label>
       ${societyBankSelect(societyFunction, expense, 'Paid from')}
-      <label class="fl full">Notes<textarea class="fi" rows="3" id="societyFunctionExpenseNotes" placeholder="Optional notes">${escHtml(expense.notes || '')}</textarea></label>
-      <label class="fl full">Attachment
+      <label class="fl">Notes<textarea class="fi" rows="3" id="societyFunctionExpenseNotes" placeholder="Optional">${escHtml(expense.notes || '')}</textarea></label>
+      <label class="fl">Bill / receipt
         <input class="fi" type="file" id="societyFunctionExpenseAttachment" accept="image/*,application/pdf">
       </label>
       ${expense.attachment_path ? `
@@ -22466,19 +22269,19 @@ function showSocietyFunctionContributorDropdownModal(functionId, contributorId =
         onclick="selectSocietyFunctionContributorDropdownMember(${Number(member.id)})"
         style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;width:100%;padding:10px 12px;border:none;border-bottom:1px solid var(--border-l);background:${active ? '#eef8f2' : '#fff'};text-align:left;cursor:pointer"
       >
-        <div style="min-width:0">
+        ${societyAvatar(member)}<div style="min-width:0;flex:1">
           <div class="society-function-contributor-dd-title" style="font-weight:800;color:${active ? 'var(--green)' : 'var(--t1)'}">${escHtml(displayLabel)}</div>
           <div style="font-size:12px;color:var(--t3);margin-top:4px">${escHtml(metaLabel)}</div>
         </div>
         <span class="society-function-contributor-dd-check" style="font-size:16px;color:var(--green);visibility:${active ? 'visible' : 'hidden'}">&#10003;</span>
       </button>`;
   }).join('');
-  openModal(contributorId ? 'Edit Contributor' : `Add Contributor - ${escHtml(societyFunction.function_name || 'Function')}`, `
+  openSocietyForm('contributor', contributorId ? 'Edit contributor' : 'Add contributor', [societyFunction.function_name, fmtDate(societyFunction.function_date)].join(' · '), `
     <div class="fg">
       <label class="fl full">Contributor Type
         <select class="fi" id="societyFunctionContributorType" onchange="toggleSocietyFunctionContributorType(this.value)">
-          <option value="member" ${!isOutside ? 'selected' : ''}>Society Member</option>
-          <option value="outside" ${isOutside ? 'selected' : ''}>Outside Person</option>
+          <option value="member" ${!isOutside ? 'selected' : ''}>Society member</option>
+          <option value="outside" ${isOutside ? 'selected' : ''}>Someone else</option>
         </select>
       </label>
       <div class="fl full" id="societyFunctionContributorOutsideFields" style="display:${isOutside ? 'flex' : 'none'}">
@@ -22487,17 +22290,18 @@ function showSocietyFunctionContributorDropdownModal(functionId, contributorId =
       </div>
       <input type="hidden" id="societyFunctionContributorMember" value="${escHtml(selectedMemberId)}">
       <div class="fl full" id="societyFunctionContributorMemberFields" style="display:${isOutside ? 'none' : 'flex'}">
-        <div style="font-size:13px;font-weight:700;color:var(--t2);margin-bottom:6px">Society Member *</div>
         <div style="border:1px solid var(--border-l);border-radius:14px;background:#fff;overflow:hidden">
-          <div style="padding:10px;border-bottom:1px solid var(--border-l);background:#f8fbf9">
+          <div class="sf-line sf-search"><small id="sfFound">${members.length} found</small>
             <input class="fi" id="societyFunctionContributorDropdownSearch" placeholder="Search name, house number or mobile" oninput="filterSocietyFunctionContributorDropdownMembers(this.value)" style="margin:0">
           </div>
           <div id="societyFunctionContributorDropdownOptions" style="max-height:240px;overflow:auto">${memberOptions || '<div style="padding:12px;color:var(--t3)">No members available.</div>'}</div>
         </div>
       </div>
+      <div class="fg sf-payment sf-box full">
       <label class="fl">Contribution Date<input class="fi" type="date" id="societyFunctionContributorDate" value="${escHtml(normalizeInputDate(contributor.contributed_on) || todayStr())}"></label>
       <label class="fl">Amount *<input class="fi" type="number" step="0.01" min="0.01" id="societyFunctionContributorAmount" value="${escHtml(String(contributor.amount ?? ''))}"></label>
       ${societyBankSelect(societyFunction, contributor, 'Received in')}
+      </div>
       <label class="fl full">Notes<textarea class="fi" rows="3" id="societyFunctionContributorNotes" placeholder="Optional notes">${escHtml(contributor.notes || '')}</textarea></label>
     </div>
     <div class="fa" style="margin-top:16px">
@@ -22534,6 +22338,7 @@ function filterSocietyFunctionContributorDropdownMembers(value) {
     row.style.display = show ? 'flex' : 'none';
     if (show) visible += 1;
   });
+  document.getElementById('sfFound').textContent = visible + ' found';
   const wrap = document.getElementById('societyFunctionContributorDropdownOptions');
   if (!wrap) return;
   let empty = document.getElementById('societyFunctionContributorDropdownEmpty');
@@ -22618,7 +22423,7 @@ function showSocietyMemberLedgerModal(memberId, settlementId = null) {
         <button class="trip-icon-btn danger" title="Delete Settlement" aria-label="Delete Settlement" onclick="deleteSocietyMemberBalanceSettlement(${Number(item.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button>
       </td>
     </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--t3)">No settlements recorded yet.</td></tr>';
-  openModal(`${settlement ? 'Edit Settlement' : 'Member Ledger'} · ${escHtml(societyMemberDisplayLabel(member))}`, `
+  openSocietyForm('ledger', settlement ? 'Edit settlement' : 'Member ledger', societyMemberDisplayLabel(member), `
     <div class="fg">
       <label class="fl full">Member
         <select class="fi" id="societySettlementMember">${memberOptions}</select>
@@ -22708,7 +22513,7 @@ async function deleteSocietyMemberBalanceSettlement(settlementId) {
     const candidateOptions = members.map((member) => {
       const checked = Array.isArray(election.candidates) && election.candidates.some((candidate) => String(candidate.member_id) === String(member.id));
     return `
-      <label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border-l);border-radius:12px;margin-bottom:8px;background:#fff">
+      <label class="sf-candidate" data-inactive="${member.is_active === false}">${societyAvatar(member)}
         <input type="checkbox" class="society-election-candidate" value="${Number(member.id)}" ${checked ? 'checked' : ''} style="margin-top:4px">
         <div>
           <div style="font-weight:800;color:var(--t1)">${escHtml(societyMemberDisplayLabel(member))}</div>
@@ -22716,19 +22521,28 @@ async function deleteSocietyMemberBalanceSettlement(settlementId) {
         </div>
       </label>`;
   }).join('');
-  openModal(electionId ? 'Edit Election' : 'Add Election', `
-    <div class="fg">
+  openSocietyForm('election', electionId ? 'Edit election' : 'New election', 'Set voting dates and choose candidates', `
+    <div class="sf-split"><div class="fg">
       <label class="fl full">Election Title *<input class="fi" id="societyElectionTitle" value="${escHtml(election.title || 'Secretary Election')}" placeholder="e.g. Secretary Election"></label>
       <label class="fl full">Description<textarea class="fi" rows="3" id="societyElectionDescription" placeholder="Optional description">${escHtml(election.description || '')}</textarea></label>
+      <b class="full">Voting window</b>
       <label class="fl">Opens On<input class="fi" id="societyElectionOpen" type="date" value="${escHtml(electionDateValue(election.opens_on))}"></label>
       <label class="fl">Closes On<input class="fi" id="societyElectionClose" type="date" value="${escHtml(electionDateValue(election.closes_on))}"></label>
+      <div class="sf-presets full">Quick ${[[3,'3 days'],[7,'1 week'],[14,'2 weeks']].map(([days,label]) => `<button type="button" data-days="${days}">${label}</button>`).join('')}</div>
       <label class="fl full" style="display:flex;align-items:center;gap:10px;padding-top:4px">
         <input type="checkbox" id="societyElectionShowInPortal" ${electionId ? (election.show_in_portal !== false ? 'checked' : '') : 'checked'}>
         <span>Show this election in portal/mobile</span>
       </label>
-      <div class="fl full">
-        <div style="font-size:12px;font-weight:800;color:var(--t2);margin-bottom:8px">Candidates</div>
-        <div style="max-height:320px;overflow:auto;padding-right:4px">${candidateOptions || '<div style="color:var(--t3)">Add members first.</div>'}</div>
+      </div>
+      <div class="sf-side">
+        <div class="sf-line"><b>Candidates</b><small id="sfSelected"></small></div>
+        <div class="sf-box">
+          <div class="sf-line sf-search">
+            <input class="fi" type="search" placeholder="Search name or unit" id="sfCandidateQuery">
+            <label><input type="checkbox" id="sfHideInactive" checked> Hide inactive</label>
+          </div>
+          <div class="sf-list">${candidateOptions || 'Add members first.'}</div>
+        </div>
       </div>
     </div>
     <div class="fa" style="margin-top:16px">
@@ -22786,10 +22600,10 @@ function showSocietyCustomPdfModal() {
       <input type="checkbox" class="society-pdf-expense-month" value="${escHtml(monthKey)}" checked>
       <span style="font-size:13px;color:var(--t2)">${escHtml(societyMonthLabel(monthKey))}</span>
     </label>`).join('');
-  openModal('Custom Society PDF', `
-    <p style="font-size:12px;color:var(--t3);margin-bottom:12px">Only checked sections are included. Summary and Report use all-time data; Matrix and Expenses follow their own month selections.</p>
+  openSocietyForm('pdf', 'Custom society PDF', _societyDetail.society.name + ' · Pick what goes in', `
     <div class="fg">
-      <div class="fl full" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">
+      <b class="full">Include</b>
+      <div class="sf-include full">
         <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:#fff">
           <input type="checkbox" id="societyPdfIncludeSummary" checked>
           <span>Summary</span>
@@ -22814,22 +22628,30 @@ function showSocietyCustomPdfModal() {
           <option value="unpaid">Not paid members only</option>
         </select>
       </label>
-      <div class="fl full">
-        <div style="font-size:12px;font-weight:700;color:var(--t2);margin-bottom:8px">Matrix months to show</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">${monthChecks || '<div style="color:var(--t3)">No months available.</div>'}</div>
+      <div class="fl full sf-box">
+        <div class="sf-line">
+          <b>Matrix months · <span id="sfMonthCount"></span></b>
+          <div class="sf-presets">
+            <button type="button" data-period="all">All</button><button type="button" data-period="recent">Last 6</button>
+            <button type="button" data-period="${new Date().getFullYear()}">This year</button><button type="button" data-period="none">Clear</button>
+          </div>
+        </div>
+        <div class="sf-months">${monthChecks || 'No months available.'}</div>
       </div>
       <div class="fl full" style="font-size:12px;color:var(--t3)">Only active members are listed. Totals include active and inactive members.</div>
       <label class="fl full">Expenses to show
         <select class="fi" id="societyPdfExpenseScope" onchange="toggleSocietyCustomExpenseMonths()">
-          <option value="current">Current month only</option>
-          <option value="all">All expenses till today</option>
+          <option value="current">This month</option>
+          <option value="matrix">Same as matrix</option>
+          <option value="all">All time</option>
           <option value="selected">Selected months</option>
         </select>
       </label>
       <div class="fl full" id="societyPdfExpenseMonthsWrap" style="display:none">
         <div style="font-size:12px;font-weight:700;color:var(--t2);margin-bottom:8px">Expense months to show</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">${expenseMonthChecks || '<div style="color:var(--t3)">No months available.</div>'}</div>
+        <div class="sf-months">${expenseMonthChecks || 'No months available.'}</div>
       </div>
+      <div class="full" id="sfPdfPreview"></div>
     </div>
     <div class="fa" style="margin-top:16px">
       <button class="btn btn-p" onclick="downloadSocietyCustomPdfFromModal()">Generate PDF</button>
@@ -22850,6 +22672,10 @@ function downloadSocietyCustomPdfFromModal() {
     expense_scope: document.getElementById('societyPdfExpenseScope')?.value || 'current',
     expense_months: expenseMonths,
   };
+  if (options.expense_scope === 'matrix') {
+    options.expense_scope = 'selected';
+    options.expense_months = matrixMonths;
+  }
   if (!options.include_summary && !options.include_report && !options.include_matrix && !options.include_expenses) {
     toast('Select at least one section for the PDF.', 'warning');
     return;
@@ -22861,7 +22687,7 @@ function downloadSocietyCustomPdfFromModal() {
 function showSocietyExcelImportModal(mode = 'members') {
   if (!_selectedSocietyId) return;
   const importMode = String(mode || 'members').toLowerCase() === 'expenses' ? 'expenses' : 'members';
-  openModal(importMode === 'expenses' ? 'Import Society Expenses' : 'Import Society Excel', `
+  openSocietyForm('import', importMode === 'expenses' ? 'Import society expenses' : 'Import members', 'Choose a spreadsheet and preview its rows', `
     <div class="fg">
       <label class="fl full">File (.xlsx / .xls / .ods)
         <input type="file" accept=".xlsx,.xls,.ods" id="societyImportFile" class="fi">

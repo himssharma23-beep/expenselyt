@@ -7014,6 +7014,20 @@ async function ensureSocietyTables() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
+  await query(`
+    CREATE TABLE IF NOT EXISTS society_whatsapp_log (
+      society_id BIGINT NOT NULL REFERENCES societies(id) ON DELETE CASCADE,
+      month_key TEXT NOT NULL,
+      send_id TEXT NOT NULL,
+      member_id BIGINT NOT NULL,
+      member_name TEXT NOT NULL,
+      unit_label TEXT,
+      phone_suffix TEXT NOT NULL,
+      confirmed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      undone_at TIMESTAMPTZ,
+      PRIMARY KEY (society_id, month_key, send_id)
+    )
+  `);
   await query(`ALTER TABLE society_members ADD COLUMN IF NOT EXISTS monthly_due NUMERIC(12,2) NOT NULL DEFAULT 0`);
   await query(`ALTER TABLE society_members ADD COLUMN IF NOT EXISTS phone_numbers TEXT[] NOT NULL DEFAULT '{}'`);
   await query(`
@@ -7641,6 +7655,37 @@ async function addSocietyMember(userId, societyId, data = {}) {
     ]
   );
   return result.rows[0];
+}
+
+async function societyWhatsappLog(userId, societyId, month, entry = null) {
+  if (!await getSocietyOwnedByUser(userId, societyId)) throw validationError('Society not found');
+  const key = normalizeMonthKey(month);
+  if (!/-(0[1-9]|1[0-2])$/.test(key)) throw validationError('Invalid month');
+  if (entry) {
+    const { send_id, member_id, phone_suffix, action } = entry;
+    if (typeof send_id !== 'string' || !/^[a-zA-Z0-9_-]{10,80}$/.test(send_id))
+      throw validationError('Invalid send ID');
+    if (action === 'undo') {
+      await query(`UPDATE society_whatsapp_log SET undone_at = NOW()
+        WHERE society_id = $1 AND month_key = $2 AND send_id = $3 AND undone_at IS NULL`,
+        [societyId, key, send_id]);
+    } else {
+      if (action !== 'confirm' || !Number.isSafeInteger(Number(member_id)) || Number(member_id) < 1 ||
+          typeof phone_suffix !== 'string' || !/^\d{4}$/.test(phone_suffix)) throw validationError('Invalid reminder');
+      const saved = await query(`INSERT INTO society_whatsapp_log
+        (society_id, month_key, send_id, member_id, member_name, unit_label, phone_suffix)
+        SELECT society_id, $2, $3, id, member_name, unit_label, $5
+        FROM society_members WHERE society_id = $1 AND id = $4
+        ON CONFLICT (society_id, month_key, send_id) DO UPDATE SET send_id = EXCLUDED.send_id
+        WHERE society_whatsapp_log.member_id = EXCLUDED.member_id RETURNING send_id`,
+        [societyId, key, send_id, member_id, phone_suffix]);
+      if (!saved.rows.length) throw validationError('Member not found or invalid reminder');
+    }
+  }
+  const result = await query(`SELECT send_id, member_id, member_name, unit_label, phone_suffix, confirmed_at, undone_at
+    FROM society_whatsapp_log WHERE society_id = $1 AND month_key = $2 ORDER BY confirmed_at DESC`,
+    [societyId, key]);
+  return result.rows;
 }
 
 async function updateSocietyMember(userId, societyId, memberId, data = {}) {
@@ -10359,6 +10404,7 @@ module.exports = {
   adminUpdateSociety,
   deleteSociety,
   addSocietyMember,
+  societyWhatsappLog,
   updateSocietyMember,
   deleteSocietyMember,
   getSocietyMemberPortalRecordByPhone,
