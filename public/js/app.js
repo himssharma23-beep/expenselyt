@@ -6184,6 +6184,9 @@ function tripExpenseSelectionLabel() {
 function tripRefreshSelectionChips() {
   const container = document.getElementById('tripDivChips');
   if (!container) return;
+  container.querySelectorAll('.trip-only-member').forEach(button => {
+    button.hidden = _tripExpIsSettlement;
+  });
   container.querySelectorAll('.fr-chip').forEach((btn) => {
     const match = btn.getAttribute('onclick')?.match(/tripToggleMember\('(.+?)'\)/);
     if (!match) return;
@@ -6215,7 +6218,7 @@ function tripExpenseSetEntryKind(kind) {
   if (help) {
     help.textContent = _tripExpIsSettlement
       ? 'Select exactly one receiving member. This records a member-to-member payment and updates balances without increasing the trip total.'
-      : 'Select only those who share the cost. The payer can be left out.';
+      : 'Tap Only beside a name to assign the full cost to that member. Paid By stays the same.';
   }
   const splitModes = document.getElementById('tripExpenseSplitModes');
   if (splitModes) splitModes.style.display = _tripExpIsSettlement ? 'none' : '';
@@ -6535,6 +6538,13 @@ function tripSetPaidBy(key) {
   if (!trip) return;
   // Rebuild just the paid-by chips
   renderTripDetail();
+}
+
+function tripSelectOnlyMember(key) {
+  if (_tripExpIsSettlement) return;
+  _tripExpSel = new Set([key]);
+  tripRefreshSelectionChips();
+  tripSetSplitMode('equal');
 }
 
 function tripToggleMember(key) {
@@ -8622,9 +8632,12 @@ async function showTripExpenseModal(expenseId = null) {
   const participantChips = members.map((member) => {
     const key = _memberKey(member);
     const selected = _tripExpSel.has(key);
-    return `<button type="button" class="fr-chip ${selected ? 'sel' : ''}" onclick="tripToggleMember('${key}')">
+    return `<span style="display:inline-flex;align-items:center;max-width:100%;border:1px solid var(--border);border-radius:9px">
+      <button type="button" class="fr-chip ${selected ? 'sel' : ''}" style="margin:0;min-width:0;overflow-wrap:anywhere" onclick="tripToggleMember('${key}')">
       <span class="cbox ${selected ? 'chk' : ''}">${selected ? '&#10003;' : ''}</span>${escHtml(member.member_name)}
-    </button>`;
+      </button>
+      <button type="button" class="trip-only-member" style="padding:8px 10px;border:0;background:transparent;color:var(--em);font-weight:600;cursor:pointer" aria-label="Select only ${escHtml(member.member_name)}" onclick="tripSelectOnlyMember('${key}')" ${_tripExpIsSettlement ? 'hidden' : ''}>Only</button>
+    </span>`;
   }).join('');
   openModal(expense ? 'Edit Trip Expense' : 'Add Trip Expense', `
     ${renderExpenseVoiceCard('trip')}
@@ -8703,7 +8716,7 @@ async function showTripExpenseModal(expenseId = null) {
     </div>
     <div class="card" style="padding:14px 16px;margin-top:12px">
       <div id="tripExpenseParticipantTitle" style="font-size:13px;font-weight:700;margin-bottom:8px">${_tripExpIsSettlement ? 'Select Receiver' : 'Share Expense With Members'}</div>
-      <div id="tripExpenseShareHelp" style="font-size:12px;color:var(--t2);margin-bottom:10px">${_tripExpIsSettlement ? 'Select exactly one receiving member. This records a member-to-member payment and updates balances without increasing the trip total.' : 'Select only those who share the cost. The payer can be left out.'}</div>
+      <div id="tripExpenseShareHelp" style="font-size:12px;color:var(--t2);margin-bottom:10px">${_tripExpIsSettlement ? 'Select exactly one receiving member. This records a member-to-member payment and updates balances without increasing the trip total.' : 'Tap Only beside a name to assign the full cost to that member. Paid By stays the same.'}</div>
       <div id="tripExpensePayeeHint" style="font-size:12px;color:var(--t2);margin-bottom:10px;display:${_tripExpIsSettlement ? 'block' : 'none'}">Tip: set Paid By to the person sending money, then select the member receiving it.</div>
       <div id="tripDivChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${participantChips}</div>
       <div id="tripExpenseSplitModesLabel" style="font-size:12px;color:var(--t2);margin-bottom:6px;display:${_tripExpIsSettlement ? 'none' : 'block'}">Split Mode</div>
@@ -20610,11 +20623,11 @@ function renderSocietyFunctionsSection(selected) {
           const isExpanded = String(_societyFunctionExpandedId || '') === String(item.id || '');
           const expenses = (item.expenses || []).filter((entry) => {
             if (!expenseNeedle) return true;
-            return [entry.title, entry.category, entry.notes, entry.expense_date].some((value) => String(value || '').toLowerCase().includes(expenseNeedle));
+            return [entry.title, entry.category, entry.bank_name, entry.notes, entry.expense_date].some((value) => String(value || '').toLowerCase().includes(expenseNeedle));
           });
           const contributors = (item.contributors || []).filter((entry) => {
             if (!contributorNeedle) return true;
-            return [entry.member_name, entry.unit_label, entry.phone_number, entry.contributed_on, entry.notes].some((value) => String(value || '').toLowerCase().includes(contributorNeedle));
+            return [entry.member_name, entry.unit_label, entry.phone_number, entry.contributed_on, entry.bank_name, entry.notes].some((value) => String(value || '').toLowerCase().includes(contributorNeedle));
           });
           return `
             <div class="card" style="padding:18px 20px;margin-bottom:16px;background:#fcfdfc">
@@ -20663,7 +20676,7 @@ function renderSocietyFunctionsSection(selected) {
                           <tr>
                             <td style="white-space:nowrap;text-align:center"><button class="trip-icon-btn" title="Edit Contributor" aria-label="Edit Contributor" onclick="showSocietyFunctionContributorDropdownModal(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button><button class="trip-icon-btn danger" title="Delete Contributor" aria-label="Delete Contributor" onclick="deleteSocietyFunctionContributor(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button></td>
                             <td><div style="font-weight:800;color:var(--t1)">${escHtml(entry.member_name || '-')}</div><div style="font-size:12px;color:var(--t3)">${escHtml(entry.unit_label || '-')} ${entry.phone_number ? `· ${escHtml(entry.phone_number)}` : ''}</div></td>
-                            <td style="text-align:right;font-weight:800;color:var(--green);white-space:nowrap">${fmtCur(entry.amount || 0)}</td>
+                            <td style="text-align:right;font-weight:800;color:var(--green);white-space:nowrap">${fmtCur(entry.amount || 0)}${entry.bank_name ? `<div style="font-size:12px;color:var(--t3);white-space:normal;overflow-wrap:anywhere">${escHtml(entry.bank_name)}</div>` : ''}</td>
                           </tr>`).join('') : '<tr><td colspan="3" style="text-align:center;color:var(--t3)">No contributors found.</td></tr>'}
                       </tbody>
                     </table>
@@ -20683,7 +20696,7 @@ function renderSocietyFunctionsSection(selected) {
                             <td style="white-space:nowrap;text-align:center"><button class="trip-icon-btn" title="Edit Expense" aria-label="Edit Expense" onclick="showSocietyFunctionExpenseModal(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button><button class="trip-icon-btn danger" title="Delete Expense" aria-label="Delete Expense" onclick="deleteSocietyFunctionExpense(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button></td>
                             <td><div style="font-weight:800;color:var(--t1)">${escHtml(entry.title || '-')}</div><div style="font-size:12px;color:var(--t3)">${escHtml(entry.category || '-')}${entry.attachment_path ? ` · <button type="button" class="society-attachment-link" onclick='showSocietyAttachmentViewer(${JSON.stringify(String(entry.attachment_path || ''))}, ${JSON.stringify(String(entry.attachment_name || entry.title || 'Attachment'))})'>Attachment</button>` : ''}</div></td>
                             <td>${entry.expense_date ? escHtml(fmtDate(entry.expense_date)) : '-'}</td>
-                            <td style="text-align:right;font-weight:800;color:var(--red);white-space:nowrap">${fmtCur(entry.amount || 0)}</td>
+                            <td style="text-align:right;font-weight:800;color:var(--red);white-space:nowrap">${fmtCur(entry.amount || 0)}${entry.bank_name ? `<div style="font-size:12px;color:var(--t3);white-space:normal;overflow-wrap:anywhere">${escHtml(entry.bank_name)}</div>` : ''}</td>
                           </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--t3)">No expenses found.</td></tr>'}
                       </tbody>
                     </table>
@@ -22165,6 +22178,30 @@ async function deleteSocietyExpense(expenseId) {
   await loadSocieties();
 }
 
+function societyBankInput(name = '') {
+  return `<div style="display:flex;gap:8px;margin-top:6px">
+    <input class="fi" aria-label="Bank name" maxlength="120" placeholder="Bank name" value="${escHtml(name)}">
+    <button type="button" class="btn btn-g" onclick="this.parentElement.remove()">Remove</button>
+  </div>`;
+}
+
+function addSocietyBankInput() {
+  const list = document.getElementById('functionBanks');
+  list.insertAdjacentHTML('beforeend', societyBankInput());
+  list.lastElementChild.querySelector('input').focus();
+}
+
+function societyBankSelect(fn, entry, label) {
+  const banks = [...new Set([...(fn.bank_accounts || []), entry.bank_name].filter(Boolean))];
+  if (!banks.length) return '';
+  return `<label class="fl full">${label}
+    <select class="fi" id="functionEntryBank">
+      <option value="">Unassigned</option>
+      ${banks.map(name => `<option value="${escHtml(name)}" ${entry.bank_name === name ? 'selected' : ''}>${escHtml(name)}</option>`).join('')}
+    </select>
+  </label>`;
+}
+
 function showSocietyFunctionModal(functionId = null) {
   if (!_selectedSocietyId) return;
   const societyFunction = functionId ? ((_societyDetail?.functions || []).find((item) => String(item.id) === String(functionId)) || {}) : {};
@@ -22181,6 +22218,13 @@ function showSocietyFunctionModal(functionId = null) {
           <option value="cancelled" ${String(societyFunction.status || '') === 'cancelled' ? 'selected' : ''}>Cancelled</option>
         </select>
       </label>
+      <div class="fl full">
+        <div style="display:flex;justify-content:space-between;align-items:center">Bank accounts
+          <button type="button" class="btn btn-g" onclick="addSocietyBankInput()">+ Add bank</button>
+        </div>
+        <div id="functionBanks">${(societyFunction.bank_accounts || []).map(societyBankInput).join('')}</div>
+        <small>Changes to bank names apply to new entries only.</small>
+      </div>
       <label class="fl full">Banner / Image
         <input class="fi" type="file" id="societyFunctionImage" accept="image/*,application/pdf">
       </label>
@@ -22203,6 +22247,7 @@ function showSocietyFunctionModal(functionId = null) {
 
 async function saveSocietyFunction(functionId = null) {
   const body = {
+    bank_accounts: JSON.stringify(Array.from(document.querySelectorAll('#functionBanks input'), input => input.value.trim()).filter(Boolean)),
     function_name: document.getElementById('societyFunctionName')?.value?.trim() || '',
     function_date: document.getElementById('societyFunctionDate')?.value || todayStr(),
     estimated_budget: Number(document.getElementById('societyFunctionBudget')?.value || 0),
@@ -22320,6 +22365,7 @@ function showSocietyFunctionExpenseModal(functionId, expenseId = null) {
       <label class="fl">Amount *<input class="fi" type="number" step="0.01" min="0.01" id="societyFunctionExpenseAmount" value="${escHtml(String(expense.amount ?? ''))}"></label>
       <label class="fl full">Title *<input class="fi" id="societyFunctionExpenseTitle" value="${escHtml(expense.title || '')}" placeholder="e.g. Sound system"></label>
       <label class="fl">Category<input class="fi" id="societyFunctionExpenseCategory" value="${escHtml(expense.category || '')}" placeholder="e.g. Decor"></label>
+      ${societyBankSelect(societyFunction, expense, 'Paid from')}
       <label class="fl full">Notes<textarea class="fi" rows="3" id="societyFunctionExpenseNotes" placeholder="Optional notes">${escHtml(expense.notes || '')}</textarea></label>
       <label class="fl full">Attachment
         <input class="fi" type="file" id="societyFunctionExpenseAttachment" accept="image/*,application/pdf">
@@ -22346,6 +22392,7 @@ async function saveSocietyFunctionExpense(functionId, expenseId = null) {
     title: document.getElementById('societyFunctionExpenseTitle')?.value?.trim() || '',
     category: document.getElementById('societyFunctionExpenseCategory')?.value?.trim() || '',
     amount: Number(document.getElementById('societyFunctionExpenseAmount')?.value || 0),
+    bank_name: document.getElementById('functionEntryBank')?.value || '',
     notes: document.getElementById('societyFunctionExpenseNotes')?.value?.trim() || '',
     attachment_path: document.getElementById('societyFunctionExpenseExistingPath')?.value || '',
     attachment_name: document.getElementById('societyFunctionExpenseExistingName')?.value || '',
@@ -22450,6 +22497,7 @@ function showSocietyFunctionContributorDropdownModal(functionId, contributorId =
       </div>
       <label class="fl">Contribution Date<input class="fi" type="date" id="societyFunctionContributorDate" value="${escHtml(normalizeInputDate(contributor.contributed_on) || todayStr())}"></label>
       <label class="fl">Amount *<input class="fi" type="number" step="0.01" min="0.01" id="societyFunctionContributorAmount" value="${escHtml(String(contributor.amount ?? ''))}"></label>
+      ${societyBankSelect(societyFunction, contributor, 'Received in')}
       <label class="fl full">Notes<textarea class="fi" rows="3" id="societyFunctionContributorNotes" placeholder="Optional notes">${escHtml(contributor.notes || '')}</textarea></label>
     </div>
     <div class="fa" style="margin-top:16px">
@@ -22511,6 +22559,7 @@ async function saveSocietyFunctionContributor(functionId, contributorId = null) 
     member_id: outside ? null : Number(document.getElementById('societyFunctionContributorMember')?.value || 0),
     contributed_on: document.getElementById('societyFunctionContributorDate')?.value || '',
     amount: Number(document.getElementById('societyFunctionContributorAmount')?.value || 0),
+    bank_name: document.getElementById('functionEntryBank')?.value || '',
     notes: document.getElementById('societyFunctionContributorNotes')?.value?.trim() || '',
   };
   if ((outside ? !body.outside_name : !(body.member_id > 0)) || !(body.amount > 0)) { toast('Contributor name or member, and amount are required.', 'warning'); return; }

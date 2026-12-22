@@ -128,6 +128,7 @@ function mapSocietyFunctionRow(row) {
   return {
     id: Number(row.id),
     society_id: Number(row.society_id),
+    bank_accounts: row.bank_accounts || [],
     function_name: row.function_name || '',
     function_date: formatDateOnlyValue(row.function_date),
     estimated_budget: num(row.estimated_budget),
@@ -145,6 +146,7 @@ function mapSocietyFunctionExpenseRow(row) {
   return {
     id: Number(row.id),
     society_id: Number(row.society_id),
+    bank_name: row.bank_name || '',
     function_id: Number(row.function_id),
     expense_date: formatDateOnlyValue(row.expense_date),
     title: row.title || '',
@@ -163,6 +165,7 @@ function mapSocietyFunctionContributorRow(row) {
   return {
     id: Number(row.id),
     society_id: Number(row.society_id),
+    bank_name: row.bank_name || '',
     function_id: Number(row.function_id),
     member_id: row.member_id ? Number(row.member_id) : null,
     contributor_type: row.member_id ? 'member' : 'outside',
@@ -7193,6 +7196,9 @@ async function ensureSocietyTables() {
   await query(`ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS notes TEXT`);
   await query(`ALTER TABLE society_function_contributors ALTER COLUMN member_id DROP NOT NULL`);
   await query(`ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS outside_name TEXT`);
+  await query(`ALTER TABLE society_functions ADD COLUMN IF NOT EXISTS bank_accounts TEXT[] NOT NULL DEFAULT '{}'`);
+  await query(`ALTER TABLE society_function_expenses ADD COLUMN IF NOT EXISTS bank_name TEXT`);
+  await query(`ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS bank_name TEXT`);
   await query(`ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS outside_phone TEXT`);
   await query(`CREATE INDEX IF NOT EXISTS idx_society_functions_society_id ON society_functions(society_id, function_date DESC)`);
   await query(`CREATE INDEX IF NOT EXISTS idx_society_function_expenses_function_id ON society_function_expenses(function_id, expense_date DESC)`);
@@ -8462,10 +8468,38 @@ async function deleteSocietyElection(userId, societyId, electionId) {
   return result.rowCount > 0;
 }
 
+function parseFunctionBanks(value) {
+  if (value === undefined) return null;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { throw validationError('Invalid bank list'); }
+  }
+  if (!Array.isArray(value)) throw validationError('Invalid bank list');
+  const seen = new Set();
+  return value.map((name) => {
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 120) {
+      throw validationError('Enter a bank name of up to 120 characters');
+    }
+    const key = name.trim().toLowerCase();
+    if (seen.has(key)) throw validationError('Bank names must be unique');
+    seen.add(key);
+    return name.trim();
+  });
+}
+
+function functionEntryBank(parent, value, previous = null) {
+  if (value === undefined) return previous;
+  const name = String(value ?? '').trim();
+  if (!name) return null;
+  if (name !== previous && !parent.bank_accounts.includes(name)) {
+    throw validationError('Choose a bank from this function');
+  }
+  return name;
+}
+
 async function getSocietyFunctionOwnedBySociety(societyId, functionId) {
   await ensureSocietyTables();
   const result = await query(
-    `SELECT id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, created_at, updated_at
+    `SELECT id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, bank_accounts, created_at, updated_at
      FROM society_functions
      WHERE id = $1 AND society_id = $2
      LIMIT 1`,
@@ -8486,13 +8520,15 @@ async function saveSocietyFunction(userId, societyId, data = {}, functionId = nu
   const imagePath = normalizeOptionalText(data.image_path || data.banner_path || data.image || '', 260);
   const imageName = normalizeOptionalText(data.image_name || data.banner_name || '', 180);
   const notes = normalizeOptionalText(data.notes || data.description || '', 1000);
+  const banks = parseFunctionBanks(data.bank_accounts);
   const params = [functionName, functionDate, estimatedBudget, status, imagePath, imageName, notes];
   if (functionId) {
     const current = await getSocietyFunctionOwnedBySociety(societyId, functionId);
     if (!current) throw validationError('Function not found');
     const result = await query(
       `UPDATE society_functions
-       SET function_name = $1,
+       SET bank_accounts = COALESCE($10::text[], bank_accounts),
+           function_name = $1,
            function_date = $2,
            estimated_budget = $3,
            status = $4,
@@ -8501,16 +8537,16 @@ async function saveSocietyFunction(userId, societyId, data = {}, functionId = nu
            notes = $7,
            updated_at = NOW()
        WHERE id = $8 AND society_id = $9
-       RETURNING id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, created_at, updated_at`,
-      [...params, functionId, societyId]
+       RETURNING id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, bank_accounts, created_at, updated_at`,
+      [...params, functionId, societyId, banks]
     );
     return mapSocietyFunctionRow(result.rows[0] || null);
   }
   const result = await query(
-    `INSERT INTO society_functions (society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-     RETURNING id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, created_at, updated_at`,
-    [societyId, ...params]
+    `INSERT INTO society_functions (society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, bank_accounts, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+     RETURNING id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, bank_accounts, created_at, updated_at`,
+    [societyId, ...params, banks || []]
   );
   return mapSocietyFunctionRow(result.rows[0] || null);
 }
@@ -8537,7 +8573,7 @@ async function saveSocietyFunctionExpense(userId, societyId, functionId, data = 
   const params = [expenseDate, title, category, amount, notes, attachmentPath, attachmentName];
   if (expenseId) {
     const current = await query(
-      `SELECT id
+      `SELECT id, bank_name
        FROM society_function_expenses
        WHERE id = $1 AND society_id = $2 AND function_id = $3
        LIMIT 1`,
@@ -8546,7 +8582,8 @@ async function saveSocietyFunctionExpense(userId, societyId, functionId, data = 
     if (!current.rows[0]) throw validationError('Function expense not found');
     const result = await query(
       `UPDATE society_function_expenses
-       SET expense_date = $1,
+       SET bank_name = $11,
+           expense_date = $1,
            title = $2,
            category = $3,
            amount = $4,
@@ -8555,16 +8592,16 @@ async function saveSocietyFunctionExpense(userId, societyId, functionId, data = 
            attachment_name = $7,
            updated_at = NOW()
        WHERE id = $8 AND society_id = $9 AND function_id = $10
-       RETURNING id, society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, created_at, updated_at`,
-      [...params, expenseId, societyId, functionId]
+       RETURNING id, society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, bank_name, created_at, updated_at`,
+      [...params, expenseId, societyId, functionId, functionEntryBank(parent, data.bank_name, current.rows[0].bank_name)]
     );
     return mapSocietyFunctionExpenseRow(result.rows[0] || null);
   }
   const result = await query(
-    `INSERT INTO society_function_expenses (society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-     RETURNING id, society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, created_at, updated_at`,
-    [societyId, functionId, ...params]
+    `INSERT INTO society_function_expenses (society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, bank_name, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+     RETURNING id, society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, bank_name, created_at, updated_at`,
+    [societyId, functionId, ...params, functionEntryBank(parent, data.bank_name)]
   );
   return mapSocietyFunctionExpenseRow(result.rows[0] || null);
 }
@@ -8599,7 +8636,7 @@ async function saveSocietyFunctionContributor(userId, societyId, functionId, dat
   const params = [memberId, amount, contributedOn, notes, outsideName, outsidePhone];
   if (contributorId) {
     const current = await query(
-      `SELECT id
+      `SELECT id, bank_name
        FROM society_function_contributors
        WHERE id = $1 AND society_id = $2 AND function_id = $3
        LIMIT 1`,
@@ -8608,23 +8645,24 @@ async function saveSocietyFunctionContributor(userId, societyId, functionId, dat
     if (!current.rows[0]) throw validationError('Contributor entry not found');
     const result = await query(
       `UPDATE society_function_contributors
-       SET member_id = $1,
+       SET bank_name = $10,
+           member_id = $1,
            amount = $2,
            contributed_on = $3,
            notes = $4,
            outside_name = $5, outside_phone = $6,
            updated_at = NOW()
        WHERE id = $7 AND society_id = $8 AND function_id = $9
-       RETURNING id, society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, created_at, updated_at`,
-      [...params, contributorId, societyId, functionId]
+       RETURNING id, society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, bank_name, created_at, updated_at`,
+      [...params, contributorId, societyId, functionId, functionEntryBank(parent, data.bank_name, current.rows[0].bank_name)]
     );
     return mapSocietyFunctionContributorRow(result.rows[0] || null);
   }
   const result = await query(
-    `INSERT INTO society_function_contributors (society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-     RETURNING id, society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, created_at, updated_at`,
-    [societyId, functionId, ...params]
+    `INSERT INTO society_function_contributors (society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, bank_name, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+     RETURNING id, society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, bank_name, created_at, updated_at`,
+    [societyId, functionId, ...params, functionEntryBank(parent, data.bank_name)]
   );
   return mapSocietyFunctionContributorRow(result.rows[0] || null);
 }
@@ -8736,21 +8774,21 @@ async function getSocietyDetail(userId, societyId, options = {}) {
     ),
     loadSocietyElectionsForDashboard(societyId, { includeVoters: true, revealVotes: true }),
     query(
-      `SELECT id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, created_at, updated_at
+      `SELECT id, society_id, function_name, function_date, estimated_budget, status, image_path, image_name, notes, bank_accounts, created_at, updated_at
        FROM society_functions
        WHERE society_id = $1
        ORDER BY function_date DESC, id DESC`,
       [societyId]
     ),
     query(
-      `SELECT id, society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, created_at, updated_at
+      `SELECT id, society_id, function_id, expense_date, title, category, amount, notes, attachment_path, attachment_name, bank_name, created_at, updated_at
        FROM society_function_expenses
        WHERE society_id = $1
        ORDER BY expense_date DESC, id DESC`,
       [societyId]
     ),
     query(
-      `SELECT id, society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, created_at, updated_at
+      `SELECT id, society_id, function_id, member_id, amount, contributed_on, notes, outside_name, outside_phone, bank_name, created_at, updated_at
        FROM society_function_contributors
        WHERE society_id = $1
        ORDER BY COALESCE(contributed_on, created_at::date) DESC, id DESC`,

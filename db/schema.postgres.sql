@@ -1422,4 +1422,7 @@ CREATE TABLE IF NOT EXISTS society_function_contributors (
 ALTER TABLE society_function_contributors ALTER COLUMN member_id DROP NOT NULL;
 ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS outside_name TEXT;
 ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS outside_phone TEXT;
+ALTER TABLE society_functions ADD COLUMN IF NOT EXISTS bank_accounts TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE society_function_expenses ADD COLUMN IF NOT EXISTS bank_name TEXT;
+ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS bank_name TEXT;
 CREATE INDEX IF NOT EXISTS idx_society_function_contributors_function_id ON society_function_contributors(function_id, contributed_on DESC);

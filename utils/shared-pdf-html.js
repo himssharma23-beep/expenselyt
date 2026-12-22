@@ -1174,6 +1174,18 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
     const exportData = resolveSocietyFunctionExport(detail, options);
     if (!exportData) throw new Error('Function not found for PDF export.');
     const { target, contributors, expenses } = exportData;
+    const banks = new Map();
+    function account(name) {
+      const key = String(name || '').trim();
+      if (!banks.has(key)) banks.set(key, { received: 0, paid: 0 });
+      return banks.get(key);
+    }
+    if (Array.isArray(target.bank_accounts)) target.bank_accounts.forEach(account);
+    for (const entry of contributors) account(entry.bank_name).received += Math.round(Number(entry.amount || 0) * 100);
+    for (const entry of expenses) account(entry.bank_name).paid += Math.round(Number(entry.amount || 0) * 100);
+    const bankRows = Array.from(banks, ([name, { received, paid }]) => [
+      name || 'Unassigned', fmtCur(received / 100), fmtCur(paid / 100), fmtCur((received - paid) / 100),
+    ]);
     const rawStatus = String(target?.status || 'planned').trim();
     const statusLabel = rawStatus ? `${rawStatus.charAt(0).toUpperCase()}${rawStatus.slice(1)}` : 'Planned';
     return buildPdfShell({
@@ -1191,6 +1203,15 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
       }),
       landscape: true,
       body: `
+        ${bankRows.length ? `
+          ${renderSectionBand('Bank Summary', 'Function transactions only')}
+          <div class="table-card">
+            ${renderTable(['Bank account', 'Received', 'Paid', 'Net amount'], bankRows, {
+              numericColumns: [1, 2, 3],
+              columnWidths: ['37%', '21%', '21%', '21%'],
+            })}
+          </div>
+          <div class="spacer"></div>` : ''}
         ${renderSectionBand('Function Details', detail?.society?.location || 'Society module')}
         <div class="table-card">
           ${renderTable(['Field', 'Value'], [
@@ -1212,34 +1233,36 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
         <div class="spacer"></div>
         ${renderSectionBand('Contributors', `${contributors.length} item(s)`)}
         <div class="table-card">
-          ${renderTable(['Member', 'House No.', 'Phone', 'Contributed On', 'Amount', 'Notes'], contributors.map((entry) => [
+          ${renderTable(['Member', 'House No.', 'Phone', 'Contributed On', 'Amount', 'Received in', 'Notes'], contributors.map((entry) => [
             entry?.member_name || '-',
             entry?.unit_label || '-',
             entry?.phone_number || '-',
             fmtDate(entry?.contributed_on),
             fmtCur(entry?.amount || 0),
+            entry?.bank_name || 'Unassigned',
             entry?.notes || '-',
           ]), {
             numericColumns: [4],
             nowrapColumns: [3, 4],
-            columnWidths: ['22%', '12%', '16%', '14%', '14%', '22%'],
-            footer: [['', '', '', 'Total', fmtCur(contributors.reduce((sum, entry) => sum + Number(entry?.amount || 0), 0)), '']],
+            columnWidths: ['18%', '10%', '14%', '14%', '13%', '15%', '16%'],
+            footer: [['', '', '', 'Total', fmtCur(contributors.reduce((sum, entry) => sum + Number(entry?.amount || 0), 0)), '', '']],
           })}
         </div>
         <div class="spacer"></div>
         ${renderSectionBand('Expenses', `${expenses.length} item(s)`)}
         <div class="table-card">
-          ${renderTable(['Date', 'Title', 'Category', 'Notes', 'Amount'], expenses.map((entry) => [
+          ${renderTable(['Date', 'Title', 'Category', 'Notes', 'Amount', 'Paid from'], expenses.map((entry) => [
             fmtDate(entry?.expense_date),
             entry?.title || '-',
             entry?.category || '-',
             entry?.notes || '-',
             fmtCur(entry?.amount || 0),
+            entry?.bank_name || 'Unassigned',
           ]), {
             numericColumns: [4],
             nowrapColumns: [0, 4],
-            columnWidths: ['14%', '24%', '18%', '26%', '18%'],
-            footer: [['', '', '', 'Total', fmtCur(expenses.reduce((sum, entry) => sum + Number(entry?.amount || 0), 0))]],
+            columnWidths: ['13%', '20%', '14%', '21%', '15%', '17%'],
+            footer: [['', '', '', 'Total', fmtCur(expenses.reduce((sum, entry) => sum + Number(entry?.amount || 0), 0)), '']],
           })}
         </div>
       `,

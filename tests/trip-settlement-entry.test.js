@@ -62,7 +62,7 @@ for (const platform of ['web', 'mobile']) {
     assert.equal(helpers.savedTripConversion({ original_amount: 10, amount: 825 }).rate, 82.5);
   });
 
-  test(`${platform}: changing payer and split independently leaves B owing A the full expense`, async () => {
+  test(`${platform}: Only assigns the full expense to B and keeps A as payer`, async () => {
     const members = [{id: 1, member_name: 'A'}, {id: 2, member_name: 'B'}];
     const people = keys => members.filter(m => keys.includes('m'+m.id)).map(m => ({key: 'm'+m.id, name: m.member_name}));
     let body;
@@ -79,7 +79,7 @@ for (const platform of ['web', 'mobile']) {
         setSplitValues:noop, setIsSettlementEntry:noop, setExpenseModal:noop, setTripVoiceBusy:noop,
         setTripVoiceTranscript:noop, setTripVoicePrefill:noop, openTrip:noop, loadTrips:noop,
       });
-      for (const name of ['round2','memberKey','toggleMember','changePayer','changeEntryType','computeShares','saveExpense'])
+      for (const name of ['round2','memberKey','toggleMember','selectOnlyMember','changePayer','changeEntryType','computeShares','saveExpense'])
         vm.runInContext(functions[name], context);
       context.toggleMember('m2');
       context.toggleMember('m1');
@@ -88,23 +88,36 @@ for (const platform of ['web', 'mobile']) {
       context.changePayer('m1');
       context.changeEntryType(false);
       assert.deepEqual([...context.selectedMembers], ['m2']);
-      context.splitPreview = context.computeShares(1000, 'equal', people(context.selectedMembers), {});
+      context.selectedMembers = ['m1','m2'];
+      context.splitMode = 'percent';
+      context.setSplitMode = mode => { context.splitMode = mode; };
+      context.setSplitValues = values => { context.splitValues = values; };
+      context.selectOnlyMember('m2');
+      assert.equal(context.splitMode, 'equal');
+      assert.deepEqual(Object.keys(context.splitValues), []);
+      context.splitPreview = context.computeShares(1000, context.splitMode, people(context.selectedMembers), context.splitValues);
       await context.saveExpense();
     } else {
       const fields = {tripExpenseAmount:'1000', tripExpenseDate:'2026-12-16', tripExpenseDetails:'Taxi'};
       Object.assign(context, {
-        document:{getElementById: key => key in fields ? {value:fields[key]} : null},
+        document:{getElementById: key => key in fields ? {value:fields[key]} : null, querySelectorAll:()=>[]},
         _tripDetail:{members}, _selectedTripId:1, _tripExpPaidBy:'m1', _tripExpSel:new Set(['m1']),
         _tripExpMode:'equal', _tripExpIsSettlement:false, _currentUser:context.currentUser,
         _memberKey:m=>'m'+m.id, tripRefreshSelectionChips:noop, tripUpdateSplitInputs:noop,
         getTripExpenseEffectiveRate:()=>1, api:persist, closeModal:noop, toast:noop, openTripDetail:noop,
       });
-      for (const name of ['_tripSelectedPeopleFrom','_tripSelectedPeople','tripToggleMember','tripExpenseChangePaidBy','tripHandleAmountChange','computeShares','saveTripExpenseModal'])
+      for (const name of ['_tripSelectedPeopleFrom','_tripSelectedPeople','tripToggleMember','tripSelectOnlyMember','tripSetSplitMode','_autoFillSplitValues','tripExpenseChangePaidBy','tripHandleAmountChange','computeShares','saveTripExpenseModal'])
         vm.runInContext(functions[name], context);
       context.tripToggleMember('m2');
       context.tripToggleMember('m1');
       context.tripExpenseChangePaidBy('m2');
       context.tripExpenseChangePaidBy('m1');
+      assert.deepEqual([...context._tripExpSel], ['m2']);
+      context.tripToggleMember('m1');
+      context.tripSetSplitMode('percent');
+      context.tripSelectOnlyMember('m2');
+      assert.equal(context._tripExpMode, 'equal');
+      assert.deepEqual(Object.keys(context._tripExpValues), []);
       await context.saveTripExpenseModal();
     }
     assert.equal(body.paid_by_name,'A');
