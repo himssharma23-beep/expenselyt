@@ -348,6 +348,7 @@ function syncExpenseCategoryInputs() {
   const subcategoryInput = document.getElementById('eSubcategory');
   const summary = document.getElementById('expenseCategorySummary');
   const trigger = document.querySelector('.expense-cat-picker-trigger');
+  document.querySelectorAll('#ex-categories button').forEach(btn=>btn.classList.toggle('chosen',btn.value===_expenseCategoryPickerState.category));
   if (categoryInput) categoryInput.value = _expenseCategoryPickerState.category || '';
   if (subcategoryInput) subcategoryInput.value = _expenseCategoryPickerState.subcategory || '';
   if (trigger) trigger.setAttribute('aria-expanded', _expenseCategoryPickerState.open ? 'true' : 'false');
@@ -528,7 +529,7 @@ function renderExpenseCategoryManagerHtml(standalone = false) {
               <div class="expense-cat-card">
                 <div class="expense-cat-card-head">
                   <div class="expense-cat-card-main">
-                    <div class="expense-cat-card-icon">${escHtml(category.icon || '📦')}</div>
+                    <div class="expense-cat-card-icon">${escHtml(category.icon && category.icon!=='📦'?category.icon:category.name.slice(0,2).toUpperCase())}</div>
                     <div>
                       <div class="expense-cat-card-name-row">
                         <div class="expense-cat-card-name">${escHtml(category.name)}</div>
@@ -544,6 +545,7 @@ function renderExpenseCategoryManagerHtml(standalone = false) {
                     <button type="button" class="expense-cat-icon-btn expense-cat-chevron-btn" title="${expanded ? 'Collapse subcategories' : 'Expand subcategories'}" aria-label="${expanded ? 'Collapse subcategories' : 'Expand subcategories'}" onclick='toggleExpenseCategoryExpanded(${toJsArg(categoryKey)})'><span class="expense-cat-icon-glyph">${expanded ? EXPENSE_CATEGORY_ACTION_ICONS.collapse : EXPENSE_CATEGORY_ACTION_ICONS.expand}</span></button>
                   </div>
                 </div>
+                ${!expanded && category.subcategories?.length?`<div class="ep-subs">${category.subcategories.slice(0,3).map(sub=>`<span>${escHtml(sub.name)}</span>`).join('')}${category.subcategories.length>3?'+'+(category.subcategories.length-3):''}</div>`:''}
                 ${catEditor ? `<div class="expense-cat-editor-wrap">${catEditor}</div>` : ''}
                 ${expanded ? `
                   <div class="expense-cat-card-body">
@@ -635,7 +637,7 @@ function renderExpenseCategoryPopupHtml() {
         <button type="button" class="expense-cat-picker-close" onclick="toggleExpenseCategoryPanel(false)" aria-label="Close category picker">&times;</button>
       </div>
       <div class="expense-cat-picker-grid">
-        ${(_expenseCategoryLibrary || []).map((item) => {
+        ${(_expenseCategoryLibrary || []).map((item,index) => {
           const isActive = String(item.name || '').trim().toLowerCase() === String(_expenseCategoryPickerState.category || '').trim().toLowerCase();
           const subcategories = Array.isArray(item.subcategories) ? item.subcategories : [];
           return `
@@ -645,8 +647,8 @@ function renderExpenseCategoryPopupHtml() {
                 class="expense-cat-picker-card-trigger"
                 onclick='pickExpenseCategory(${toJsArg(item.name || "")}, "", ${subcategories.length ? 'false' : 'true'})'
               >
-                <div class="expense-cat-picker-card-name">${escHtml(item.icon || '📦')} ${escHtml(item.name)}</div>
-                <div class="expense-cat-picker-card-meta">${subcategories.length ? `${subcategories.length} subcategories` : item.is_global ? 'Default category' : 'Custom category'}</div>
+                <div class="expense-cat-picker-card-name"><span class="ep-initial" style="background:${['#b45638','#9250a0','#3259b6','#27796c','#ae690a'][index%5]}">${escHtml(item.name.slice(0,2).toUpperCase())}</span> ${escHtml(item.name)}</div>
+                <div class="expense-cat-picker-card-meta">${subcategories.length ? `${subcategories.length} ${subcategories.length===1?'subcategory':'subcategories'}` : item.is_global ? 'Default category' : 'Custom category'}</div>
               </button>
               ${isActive ? `
                 <div class="expense-cat-picker-inline-subsheet">
@@ -916,11 +918,12 @@ async function showExpenseCategoriesManager() {
     expanded: _expenseCategoryPickerState.expanded || null,
     editor: null,
   };
-  openModal('Manage Categories', `
+  expensePopup('Manage categories','Edit categories and subcategories','◇', `
     <div id="expenseCategoryStandaloneManager"></div>
     <div class="fa">
       <button class="btn btn-g" onclick="closeModal()">Close</button>
     </div>`);
+  document.getElementById('modalContent').classList.add('ex-manager');
   const wrap = document.getElementById('expenseCategoryStandaloneManager');
   if (wrap) {
     wrap.innerHTML = `<div style="padding:16px;color:var(--t2);font-size:14px">Loading categories...</div>`;
@@ -966,6 +969,15 @@ function expenseCategoryDatalistHtml(selected = '') {
 }
 
 function renderExpenseVoiceCard(context = 'expense') {
+  if(context==='expense')return `<div class="ep-voice">
+    <div class="ep-line">
+      <button id="expenseVoiceStartBtn" aria-label="Start voice entry" onclick="startExpenseVoiceCapture('expense')">Start voice</button>
+      <div><strong>Voice AI fill</strong><small id="expenseVoiceStatus">Tap the mic and say what you spent</small></div>
+      <button id="expenseVoiceStopBtn" class="btn btn-s btn-sm" disabled onclick="stopExpenseVoiceCapture()">Stop</button>
+      <button id="expenseVoiceResetBtn" class="btn btn-g btn-sm" onclick="resetExpenseVoiceFill('expense')">Reset</button>
+    </div>
+    <div id="expenseVoiceTranscript" style="display:none"></div><div id="expenseVoicePreview" style="display:none"></div>
+  </div>`;
   const label = context === 'trip'
     ? 'Say something like "Taxi from airport 1200 on 31 July paid by card" and we’ll fill the trip expense fields.'
     : 'Say something like "Groceries 850 today from HDFC bank" and we’ll fill the expense fields.';
@@ -1067,6 +1079,7 @@ function resetExpenseVoiceFill(context = 'expense') {
 }
 
 function updateExpenseVoiceFormVisibility() {
+  syncExpenseSources();
   const formSection = document.getElementById('expenseVoiceManagedFields');
   const helper = document.getElementById('expenseVoiceManagedHint');
   const shouldHide = !window._editingExpenseVoiceForm && Array.isArray(_expenseVoiceBatch) && _expenseVoiceBatch.length > 0;
@@ -1234,6 +1247,7 @@ function applyExpenseVoiceSuggestion(suggestion) {
     }
     ccLinkPreview();
   }
+  syncExpenseSources();
 }
 
 function applyTripVoiceSuggestion(suggestion) {
@@ -2316,10 +2330,10 @@ function expenseBankOptionsHtml(selectedId, placeholder) {
 
 async function loadExpenses() {
   const f = expFilters;
+  const request = {};
+  loadExpenses.request = request;
   let qs = f.year !== null ? `?year=${f.year}` : '?year=all';
   if (f.month !== null && f.year !== null) qs += `&month=${f.month + 1}`;
-  if (f.search) qs += `&search=${encodeURIComponent(f.search)}`;
-  if (f.spendType !== 'all') qs += `&spendType=${f.spendType}`;
 
   const bankAccountsRequest = refreshExpenseBanks();
   if (!_ccCards.length) {
@@ -2330,7 +2344,7 @@ async function loadExpenses() {
   }
 
   const data = await api('/api/expenses' + qs);
-  if (!data) return;
+  if (!data || request !== loadExpenses.request) return;
   if (data.error || !Array.isArray(data.expenses)) {
     document.getElementById('main').innerHTML = `<div class="tab-content"><div class="card" style="padding:24px"><h3>Could not load expenses</h3><p>${escHtml(data.error || 'Please try again.')}</p><button class="btn btn-p" onclick="loadExpenses()">Retry</button></div></div>`;
     return;
@@ -2339,30 +2353,31 @@ async function loadExpenses() {
     try { await loadExpenseCategories(); } catch (_) {}
   }
 
-  let list = data.expenses || [];
-  if (getShowExpensePageIncomeHistoryPreference() && f.spendType === 'all') {
+  const period=data.expenses.filter(e=>f.month===null || Number(e.purchase_date.slice(5,7))===f.month+1);
+  const yearData = f.month===null || f.year===null ? data : await api(`/api/expenses?year=${f.year}`);
+  let list=period.slice();
+  if (getShowExpensePageIncomeHistoryPreference() && f.spendType==='all') {
     try {
       await bankAccountsRequest;
-      const incomeRows = await ensureExpenseIncomeHistoryLoaded(true);
-      const q = String(f.search || '').trim().toLowerCase();
-      const filteredIncomeRows = incomeRows.filter((item) => {
-        const yearOk = f.year === null ? true : Number(String(item.purchase_date || '').slice(0, 4)) === Number(f.year);
-        const monthOk = f.month === null ? true : Number(String(item.purchase_date || '').slice(5, 7)) === (Number(f.month) + 1);
-        const searchOk =
-          !q ||
-          String(item.item_name || '').toLowerCase().includes(q) ||
-          String(item.bank_name || '').toLowerCase().includes(q) ||
-          String(item.account_name || '').toLowerCase().includes(q);
-        return yearOk && monthOk && searchOk;
-      });
-      list = [...list, ...filteredIncomeRows];
+      const income=await ensureExpenseIncomeHistoryLoaded(true);
+      list.push(...income.filter(e=>(f.year===null || Number(e.purchase_date.slice(0,4))===f.year) &&
+        (f.month===null || Number(e.purchase_date.slice(5,7))===f.month+1)));
     } catch (_) {}
   }
+  if (request!==loadExpenses.request) return;
+  const accountKey=e=>e.card_id?'card-'+e.card_id:e.bank_account_id?'bank-'+e.bank_account_id:expenseSourceLabel(e)||'cash';
+  const accounts=new Map(list.map(e=>[accountKey(e),expenseSourceLabel(e)||'Cash / not recorded']));
+  if(f.account && !accounts.has(f.account)) accounts.set(f.account,f.accountLabel||f.account);
+  if(f.account) f.accountLabel=accounts.get(f.account);
+  const query=String(f.search||'').trim().toLowerCase();
+  list=list.filter(e=>(!f.account||accountKey(e)===f.account) &&
+    (f.spendType==='all'||(e.is_extra?'extra':'fair')===f.spendType) &&
+    (!query||[e.item_name,e.category,e.subcategory,expenseSourceLabel(e)].some(v=>String(v||'').toLowerCase().includes(query))));
   _expenseCache = list.slice();
   list.sort((a, b) => {
     let va, vb;
     if (f.sortField === 'date') { va = a.purchase_date; vb = b.purchase_date; }
-    else if (f.sortField === 'amount') { va = a.amount; vb = b.amount; }
+    else if (f.sortField === 'amount') { va = Number(a.amount); vb = Number(b.amount); }
     else { va = a.item_name.toLowerCase(); vb = b.item_name.toLowerCase(); }
     if (va === vb) {
       if (f.sortField === 'date') return (Number(b.id) || 0) - (Number(a.id) || 0);
@@ -2372,9 +2387,8 @@ async function loadExpenses() {
   });
 
   // Monthly chart data (fetch all for year)
-  const allData = await api(f.year !== null ? `/api/expenses?year=${f.year}` : '/api/expenses?year=all');
   const monthly = Array(12).fill(0);
-  (allData?.expenses || []).forEach(e => { const m = parseInt(e.purchase_date.slice(5,7)) - 1; monthly[m] += e.amount; });
+  (yearData?.expenses || period).forEach(e => { monthly[Number(e.purchase_date.slice(5,7))-1] += Number(e.amount); });
   const maxM = Math.max(...monthly, 1);
 
   // Pagination
@@ -2383,58 +2397,59 @@ async function loadExpenses() {
   f.page = Math.min(f.page, totalPages);
   const pageStart = (f.page - 1) * f.pageSize;
   const pageList = list.slice(pageStart, pageStart + f.pageSize);
-  const expenseDayShortLabel = (dateStr = '') => {
-    const [year, month, day] = String(dateStr || '').split('-').map(Number);
-    const parsed = new Date(year, (month || 1) - 1, day || 1);
-    if (Number.isNaN(parsed.getTime())) return '';
-    return parsed.toLocaleDateString('en-IN', { weekday: 'short' });
+  const expenseDay = (value) => {
+    const [y,m,d] = value.split('-').map(Number);
+    return new Date(y,m-1,d);
   };
-  const groupedExpenseRows = [];
-  let currentExpenseDate = '';
-  let currentExpenseTotal = 0;
-  let currentExpenseRows = [];
-  const flushExpenseDayGroup = () => {
-    if (!currentExpenseDate) return;
-    const dayLabel = String(currentExpenseDate).slice(8, 10) || '--';
-    groupedExpenseRows.push(`
-      <tr>
-        <td colspan="6" style="padding:8px 12px;background:#fff;border-bottom:none">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0">
-            <div style="display:flex;align-items:center;gap:8px">
-              <span style="display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 8px;border-radius:10px;background:#fff;border:1px solid var(--border);font-size:16px;font-weight:800;color:var(--t1);line-height:1">${escHtml(dayLabel)}</span>
-              <span style="display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;padding:0 8px;border-radius:999px;background:#e8f4ea;color:var(--green);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase">${escHtml(expenseDayShortLabel(currentExpenseDate))}</span>
-              <span style="display:inline-flex;align-items:center;justify-content:center;min-width:84px;height:24px;padding:0 10px;border-radius:999px;background:#eef3ff;color:#4267b2;font-size:12px;font-weight:800;line-height:1;white-space:nowrap">${fmtCur(currentExpenseTotal)}</span>
-            </div>
-            <div></div>
-          </div>
-        </td>
-      </tr>`);
-    groupedExpenseRows.push(...currentExpenseRows);
-  };
-  pageList.forEach((e) => {
-    const itemDate = String(e?.purchase_date || '').slice(0, 10);
-    if (itemDate && itemDate !== currentExpenseDate) {
-      flushExpenseDayGroup();
-      currentExpenseDate = itemDate;
-      currentExpenseTotal = 0;
-      currentExpenseRows = [];
-    }
-    if (!e?.is_income_history) currentExpenseTotal += Number(e?.amount || 0);
-    currentExpenseRows.push(`<tr>
-              <td>${fmtDate(e.purchase_date)}</td>
-              <td>
-                <div style="font-weight:600">${escHtml(e.item_name || '')}</div>
-                ${expenseSourceLabel(e) ? `<div style="font-size:11px;color:var(--t3);margin-top:3px">${escHtml(expenseSourceLabel(e))}</div>` : ''}
-              </td>
-              <td>${expenseCategoryDisplayText(e.category, e.subcategory) ? `<span class="badge" style="background:var(--bg2);color:var(--t2)">${escHtml(expenseCategoryDisplayText(e.category, e.subcategory))}</span>` : '<span style="color:var(--t3)">-</span>'}</td>
-              <td class="td-m" style="font-weight:600;${e.is_income_history ? 'color:var(--green)' : ''}">${e.is_income_history ? '+' : ''}${fmtCur(e.amount)}</td>
-              <td><span class="badge ${e.is_income_history ? '' : e.is_extra?'b-extra':'b-fair'}" ${e.is_income_history ? 'style="background:#eaf8f0;color:var(--green)"' : ''}>${e.is_income_history ? 'Income' : e.is_extra?'Extra':'Fair'}</span></td>
-              <td>${e.is_income_history ? '<span style="font-size:12px;color:var(--t3)">Bank</span>' : `<button class="btn-d" style="color:var(--em)" onclick="showExpenseForm(${e.id})">Edit</button><button class="btn-d" onclick="deleteExpense(${e.id})">Del</button>`}</td>
-            </tr>`);
+  const yesterday = expenseDay(todayStr());
+  yesterday.setDate(yesterday.getDate()-1);
+  const days = new Map();
+  for (const row of list) {
+    const key = row.purchase_date.slice(0,10);
+    const group = days.get(key) || {count:0, spent:0, income:0};
+    group.count++;
+    group[row.is_income_history?'income':'spent'] += Number(row.amount);
+    days.set(key,group);
+  }
+  const groupedExpenseRows = pageList.map((e,i)=>{
+    const date=e.purchase_date.slice(0,10);
+    const group=days.get(date);
+    const dt=expenseDay(date);
+    const relative=date===todayStr()?'Today':date===dateOnlyFromDate(yesterday)?'Yesterday':'';
+    const weekday=dt.toLocaleDateString('en',{weekday:'short'});
+    const context=[f.month===null?MONTHS[dt.getMonth()]:'',f.year===null?date.slice(0,4):''].filter(Boolean).join(' ');
+    const heading=f.sortField==='date' && date!==pageList[i-1]?.purchase_date.slice(0,10);
+    const category=expenseCategoryDisplayText(e.category,e.subcategory);
+    const income=e.is_income_history;
+    const source=expenseSourceLabel(e).replace(/^(Credit Card|Bank): /,'');
+    const kind=income?'Income':e.is_extra?'Extra':'Fair';
+    const initials=(e.category || (income?'IN':'··')).slice(0,2).toUpperCase();
+    const tone=['#b95337','#20675c','#525eb4','#a17728','#934e99'][initials.charCodeAt(0)%5];
+    return `${heading?`<div class="ex-day">
+      <time datetime="${date}" title="${fmtDate(date)}">${date.slice(8)}</time>
+      <span class="ex-weekday">${weekday}${context?' · '+context:''}</span>
+      ${relative?`<span class="ex-relative">${relative}</span>`:''}
+      <strong>${fmtCur(group.spent)}</strong>
+      ${group.income?`<strong class="ex-credit">+${fmtCur(group.income)}</strong>`:''}
+      <small>${group.count} ${group.count===1?'entry':'entries'}</small><i></i>
+    </div>`:''}
+    <div class="ex-row">
+      <span class="ex-tile" style="${income||category?'background:'+tone+';color:white':''}">${escHtml(initials)}</span>
+      <div class="ex-info"><b>${escHtml(e.item_name)}</b><div>
+        ${f.sortField!=='date'?escHtml(fmtDate(date)):''}
+        ${category?escHtml(category):income?'':`<button onclick="showExpenseForm(${Number(e.id)},'category')">+ Category</button>`}
+        ${source?`<span class="ex-source ${e.card_id?'card-source':''}">${escHtml(source)}</span>`:''}
+      </div></div>
+      <span class="ex-kind ${kind}">${kind}</span>
+      <strong class="ex-value ${kind}">${income?'+':''}${fmtCur(e.amount)}</strong>
+      <div class="ex-edit">${income?'':`<button title="Edit expense" aria-label="Edit ${escHtml(e.item_name)}" onclick="showExpenseForm(${Number(e.id)})">✎</button><button title="Delete expense" aria-label="Delete ${escHtml(e.item_name)}" onclick="deleteExpense(${Number(e.id)})">×</button>`}</div>
+    </div>`;
   });
-  flushExpenseDayGroup();
-
-  const sortArrow = (field) => f.sortField === field ? (f.sortDir === 'asc' ? ' &uarr;' : ' &darr;') : '';
+  const sumSpent=rows=>rows.reduce((sum,e)=>sum+(e.is_income_history?0:Number(e.amount)),0);
+  const spent=sumSpent(period);
+  const extra=sumSpent(period.filter(e=>e.is_extra));
+  const periodLabel=[f.month===null?'':new Date(2000,f.month,1).toLocaleString('en',{month:'long'}),f.year??'all years'].join(' ').trim();
+  const monthAction=i=>`expFilters.month=${i};expFilters.page=1;loadExpenses()`;
 
   // Save search focus state before re-render
   const searchFocused = document.activeElement?.id === 'expSearch';
@@ -2448,79 +2463,45 @@ async function loadExpenses() {
   ].filter(Boolean).join('');
 
   document.getElementById('main').innerHTML = `
-    <div class="tab-content">
-      <div class="summary-card">
-        <div class="summary-top">
-          <div>
-            <div class="summary-label">TOTAL EXPENSES</div>
-            <div class="summary-amount">${fmtCur(data.total)}</div>
-            <div class="summary-words">${amountWords(data.total)}</div>
-          </div>
-          <div class="count-box"><div class="num">${data.count}</div><div class="lbl">items</div></div>
-        </div>
-        <div class="mini-chart">
-          ${monthly.map((v, i) => `<div class="mini-bar" title="${MONTHS[i]}: ${fmtCur(v)}" onclick="expFilters.month=${f.month===i?'null':i};expFilters.page=1;loadExpenses()">
-            <div class="fill" style="height:${(v/maxM)*100}%;opacity:${f.month===i?1:f.month===null?0.6:0.25}"></div>
-            <div class="lbl">${MONTHS[i][0]}</div>
-          </div>`).join('')}
-        </div>
-      </div>
-
-      <div id="expenseBankBalances">${renderExpenseBankBalances(_bankAccounts)}</div>
-
-      <div class="expense-toolbar-card">
-        <div class="expense-period-grid">
-          <div class="expense-filter-block">
-            <div class="expense-filter-label">Year</div>
-            <div class="chip-group">
-              <button class="chip ${f.year===null?'active':''}" onclick="expFilters.year=null;expFilters.page=1;loadExpenses()">All</button>
-              ${getYears().map(y => `<button class="chip ${f.year===y?'active':''}" onclick="expFilters.year=${y};expFilters.page=1;loadExpenses()">${y}</button>`).join('')}
-            </div>
-          </div>
-          <div class="expense-filter-block">
-            <div class="expense-filter-label">Month</div>
-            <div class="chip-group">
-              <button class="chip ${f.month===null?'active':''}" onclick="expFilters.month=null;expFilters.page=1;loadExpenses()">All</button>
-              ${MONTHS.map((m,i) => `<button class="chip ${f.month===i?'active':''}" onclick="expFilters.month=${i};expFilters.page=1;loadExpenses()">${m}</button>`).join('')}
-            </div>
+    <div class="tab-content ex-page">
+      <section class="ex-hero" aria-label="Expenses">
+        <div class="ex-top">
+          <div class="ex-total"><h1>Spent in ${periodLabel}</h1><strong>${fmtCur(spent)}</strong><em>${escHtml(amountWords(spent))}</em></div>
+          <div class="ex-count"><b>${period.length}</b>entries</div>
+          <div class="ex-buttons">
+            <details class="expense-more-menu"><summary>More ▾</summary><div class="expense-more-popover">${expenseMoreItems}</div></details>
+            <button onclick="showExpenseForm(null,'income')">+ Income</button>
+            <button onclick="showExpenseForm()">＋ Add expense</button>
           </div>
         </div>
-        <div class="expense-toolbar-main">
-          <div class="expense-search-wrap">
-            <input id="expSearch" class="search-input expense-search-input" placeholder="Search item or category..." value="${f.search}" oninput="expFilters.search=this.value;expFilters.page=1;loadExpenses()">
-          </div>
-          <div class="expense-type-tabs" role="tablist" aria-label="Expense type filter">
-            ${['all','fair','extra'].map(t => `<button class="expense-type-tab ${f.spendType===t?'active':''}" onclick="expFilters.spendType='${t}';expFilters.page=1;loadExpenses()">${t==='all'?'All':t==='fair'?'Fair':'Extra'}</button>`).join('')}
-          </div>
-          <div class="expense-toolbar-actions">
-            <button class="btn btn-p btn-sm" onclick="showExpenseForm()">+ Add</button>
-            <button class="btn btn-s btn-sm" onclick="showExpenseCategoriesManager()">Categories</button>
-            <details class="expense-more-menu">
-              <summary class="btn btn-s btn-sm">More</summary>
-              <div class="expense-more-popover">
-                ${expenseMoreItems}
-              </div>
-            </details>
-          </div>
+        <div class="ex-chart">${monthly.map((v,i)=>`<button class="${i===f.month?'active':''}" title="${MONTHS[i]} · ${fmtCur(v)}" aria-label="${MONTHS[i]} ${fmtCur(v)}" onclick="${monthAction(i===f.month?'null':i)}"><i style="height:${Math.max(4,v/maxM*50)}px"></i>${MONTHS[i][0]}</button>`).join('')}</div>
+        <div class="ex-bottom"><span>Fair <b>${fmtCur(spent-extra)}</b></span><span>Extra <b>${fmtCur(extra)}</b></span>
+          <div id="expenseBankBalances">${renderExpenseBankBalances(_bankAccounts)}</div>
         </div>
-      </div>
-
-      <div class="table-wrap">
-        <table>
-          <thead><tr>
-            <th onclick="toggleExpSort('date')">Date${sortArrow('date')}</th>
-            <th onclick="toggleExpSort('name')">Item${sortArrow('name')}</th>
-            <th>Category</th>
-            <th style="text-align:right" onclick="toggleExpSort('amount')">Amount${sortArrow('amount')}</th>
-            <th>Type</th>
-            <th style="width:100px">Actions</th>
-          </tr></thead>
-          <tbody>
-            ${pageList.length === 0 ? '<tr><td colspan="6" class="empty-td">No expenses found.</td></tr>' : ''}
-            ${groupedExpenseRows.join('')}
-          </tbody>
-        </table>
-      </div>
+      </section>
+      <section class="ex-controls" aria-label="Expense filters">
+        <div><select aria-label="Year" onchange="expFilters.year=Number(this.value)||null;expFilters.page=1;loadExpenses()">
+          <option value="">All years</option>${getYears().map(y=>`<option ${f.year===y?'selected':''}>${y}</option>`).join('')}</select>
+          <select class="ex-month-select" aria-label="Month" onchange="expFilters.month=this.value===''?null:Number(this.value);expFilters.page=1;loadExpenses()">
+            <option value="">All months</option>${MONTHS.map((m,i)=>`<option value="${i}" ${f.month===i?'selected':''}>${m}</option>`).join('')}
+          </select>
+          <div class="ex-tabs ex-months">${['All',...MONTHS].map((m,i)=>`<button aria-pressed="${f.month===(i?i-1:null)}" onclick="${monthAction(i?i-1:'null')}">${m}</button>`).join('')}</div>
+        </div>
+        <div><input type="search" id="expSearch" placeholder="Search item, category or account" aria-label="Search expenses" value="${escHtml(f.search)}" oninput="expFilters.search=this.value;expFilters.page=1;loadExpenses()">
+          <div class="ex-tabs">${['All','Fair','Extra'].map(t=>`<button aria-pressed="${f.spendType===t.toLowerCase()}" onclick="expFilters.spendType='${t.toLowerCase()}';expFilters.page=1;loadExpenses()">${t}</button>`).join('')}</div>
+          <select aria-label="Account" onchange="expFilters.account=this.value;expFilters.page=1;loadExpenses()">
+            <option value="">All accounts</option>${Array.from(accounts,([key,label])=>`<option value="${escHtml(key)}" ${key===f.account?'selected':''}>${escHtml(label)}</option>`).join('')}
+          </select>
+          <button onclick="showExpenseCategoriesManager()">Categories</button>
+        </div>
+      </section>
+      <section class="ex-list">
+        <header><span><b>${total} ${total===1?'entry':'entries'}</b> shown · ${fmtCur(sumSpent(list))}</span>
+          <select aria-label="Sort expenses" onchange="[expFilters.sortField,expFilters.sortDir]=this.value.split('-');expFilters.page=1;loadExpenses()">
+          ${Object.entries({'date-desc':'Newest first ↓','date-asc':'Oldest first ↑','amount-desc':'Highest first','amount-asc':'Lowest first','name-asc':'Item A–Z','name-desc':'Item Z–A'}).map(([key,label])=>`<option value="${key}" ${key===f.sortField+'-'+f.sortDir?'selected':''}>${label}</option>`).join('')}</select>
+        </header>
+        ${groupedExpenseRows.join('')||'<p>No entries match these filters.</p>'}
+      </section>
 
       ${totalPages > 1 ? `
       <div class="pagination">
@@ -2538,6 +2519,8 @@ async function loadExpenses() {
       </div>` : `<div style="font-size:12px;color:var(--t3);text-align:center;padding:10px 0">${total} item${total!==1?'s':''}</div>`}
     </div>`;
 
+  const months = document.querySelector('.ex-months');
+  if (months) months.scrollLeft = months.querySelector('[aria-pressed=true]')?.offsetLeft - months.clientWidth/2 + 20;
   // Restore search focus after re-render
   if (searchFocused) {
     const el = document.getElementById('expSearch');
@@ -2569,7 +2552,56 @@ function _findExpenseById(id) {
   return _expenseCache.find((expense) => String(expense.id) === String(id)) || null;
 }
 
-async function showExpenseForm(id) {
+function expensePopup(title, subtitle, mark, html, variant='') {
+  openModal(`<span class="ep-mark">${mark}</span><span><b>${title}</b><small>${subtitle}</small></span>`,html);
+  const modal=document.getElementById('modalContent');
+  modal.classList.add('ep-popup');
+  if(variant) modal.classList.add(variant);
+  modal.querySelector('.modal-head button:last-child')?.setAttribute('aria-label','Close');
+}
+
+function expenseSources(income=false) {
+  const tile=(type,id,name,hint)=>`<button type="button" data-source="${type}" value="${Number(id)}" onclick="chooseExpenseSource(this)">
+    <i></i><span>${escHtml(name)}<small>${escHtml(hint)}</small></span></button>`;
+  return `<div class="ep-sources">${income?'':tile('cash',0,'Cash / not recorded','')}
+    ${_bankAccounts.map(bank=>tile(income?'income':'bank',bank.id,expenseBankName(bank),fmtCur(bank.balance))).join('')}
+    ${income?'':_ccCards.map(card=>tile('card',card.id,[card.card_name,card.last4].filter(Boolean).join(' · '),'Credit card')).join('')}
+    ${income&&!_bankAccounts.length?'Add a bank account first.':''}</div>`;
+}
+
+function syncExpenseSources() {
+  const bank=document.getElementById('eBank')?.value;
+  const card=document.getElementById('ccLink')?.checked && document.getElementById('ccLinkCard')?.value;
+  const selected={cash:!bank&&!card?'0':null,bank,card,income:document.getElementById('eIncomeBank')?.value};
+  document.querySelectorAll('.ep-sources button').forEach(b=>b.setAttribute('aria-pressed',String(selected[b.dataset.source]===b.value)));
+}
+
+function chooseExpenseSource(button) {
+  const type=button.dataset.source;
+  if(type==='income'){
+    document.getElementById('eIncomeBank').value=button.value;
+    updateIncomeBankPreview();
+  } else {
+    document.getElementById('eBank').value=type==='bank'?button.value:'';
+    const link=document.getElementById('ccLink');
+    if(link){
+      const card=document.getElementById('ccLinkCard');
+      const changed=!link.checked || card.value!==button.value;
+      link.checked=type==='card';
+      if(link.checked && changed){card.value=button.value;ccLinkCardChanged();}
+      toggleCcLinkSection();
+    }
+  }
+  syncExpenseSources();
+}
+
+function expenseDateField(id,value,previous) {
+  return `<div class="ep-date"><input class="fi" aria-label="Transaction date" type="date" id="${id}" value="${value}">
+    <button onclick="document.getElementById('${id}').value=todayStr()">Today</button>
+    <button onclick="document.getElementById('${id}').value='${dateOnlyFromDate(previous)}'">Yesterday</button></div>`;
+}
+
+async function showExpenseForm(id, mode = 'expense') {
   cleanupExpenseVoiceCapture();
   _expenseVoiceBusy = false;
   _expenseVoiceBatch = [];
@@ -2602,11 +2634,13 @@ async function showExpenseForm(id) {
   const bankOpts = expenseBankOptionsHtml(e.bank_account_id, '-- Do not deduct from bank --');
   const incomeDefaultBank = _bankAccounts.find((a) => a.is_default) || _bankAccounts[0] || null;
   const incomeBankOpts = expenseBankOptionsHtml(incomeDefaultBank?.id, '-- Select bank account --');
-  openModal(id ? 'Edit Expense' : 'Add Expense', `
+  const previous = new Date(todayStr()+'T12:00:00');
+  previous.setDate(previous.getDate()-1);
+  expensePopup(id ? 'Edit expense' : 'Add expense','Track what you spent','−', `
     ${id ? '' : `
       <div class="expense-mode-tabs" role="tablist" aria-label="Expense entry mode">
-        <button type="button" class="expense-mode-tab active" id="expenseModeExpense" onclick="setExpenseEntryMode('expense')" role="tab" aria-selected="true">Add Expense</button>
-        <button type="button" class="expense-mode-tab" id="expenseModeIncome" onclick="setExpenseEntryMode('income')" role="tab" aria-selected="false">Add Income</button>
+        <button type="button" class="expense-mode-tab active" id="expenseModeExpense" onclick="setExpenseEntryMode('expense')" role="tab" aria-selected="true">Expense</button>
+        <button type="button" class="expense-mode-tab" id="expenseModeIncome" onclick="setExpenseEntryMode('income')" role="tab" aria-selected="false">Income</button>
       </div>
     `}
     <div id="expenseFormExpenseSection">
@@ -2614,44 +2648,58 @@ async function showExpenseForm(id) {
     <div id="expenseVoiceManagedHint" style="display:none;margin-bottom:14px;padding:12px 14px;border-radius:14px;background:var(--green-l);color:var(--em);font-size:12px;font-weight:700">Voice expenses are ready below. Save will add every detected row. Click Reset to clear this list and return to manual entry.</div>
     <div id="expenseVoiceManagedFields">
     <div class="fg">
-      <label class="fl">Date<input class="fi" type="date" id="eDate" value="${normalizeInputDate(e.purchase_date) || todayStr()}"></label>
-      <label class="fl">Item Name<input class="fi" id="eName" value="${escHtml(e.item_name || '')}" placeholder="e.g. Groceries..." autofocus></label>
-      <label class="fl">Category${renderExpenseCategoryPickerField(e.category || '', e.subcategory || '')}</label>
-      <label class="fl">Amount (&#8377;)<input class="fi" type="number" step="0.01" id="eAmount" value="${e.amount}" placeholder="0.00" oninput="ccLinkPreview()"></label>
-      <label class="fc"><input type="checkbox" id="eExtra" ${e.is_extra?'checked':''}><span>Is Extra (non-essential)</span></label>
-      <label class="fl full">Deduct From Bank<select class="fi" id="eBank">${bankOpts}</select></label>
+      <label class="fl">Amount<input class="fi" type="number" step="0.01" id="eAmount" value="${e.amount}" placeholder="0.00" oninput="ccLinkPreview()"></label>
+      <label class="fl">Item<input class="fi" id="eName" value="${escHtml(e.item_name || '')}" placeholder="e.g. Groceries, Petrol" autofocus></label>
+      <div class="full ep-line">
+        ${expenseDateField('eDate',normalizeInputDate(e.purchase_date)||todayStr(),previous)}
+        <div class="ep-type"><input hidden type="checkbox" id="eExtra" ${e.is_extra?'checked':''}>
+          <button onclick="document.getElementById('eExtra').checked=false">Fair</button><button onclick="document.getElementById('eExtra').checked=true">Extra</button>
+        </div>
+      </div>
+      <div class="fl full">Category
+        <div class="ex-choice" id="ex-categories">${_expenseCategories.slice(0,10).map((cat,i)=>`<button value="${escHtml(cat)}" onclick="pickExpenseCategory(this.value,'',true)"><b style="background:${['#b45638','#9250a0','#3259b6','#27796c','#ae690a'][i%5]}">${escHtml(cat.slice(0,2).toUpperCase())}</b>${escHtml(cat)}</button>`).join('')}</div>
+        ${renderExpenseCategoryPickerField(e.category || '', e.subcategory || '')}
+      </div>
+      <div class="fl full">Paid from<select hidden id="eBank">${bankOpts}</select>${expenseSources()}</div>
     </div>
     ${ccFormSection(existingCcLink)}
     </div>
     </div>
     ${id ? '' : `
         <div id="expenseFormIncomeSection" style="display:none">
-          <div style="display:grid;gap:14px">
-            <div style="font-size:13px;color:var(--t2)">Choose a bank account, review its current balance, and add funds to that balance.</div>
-            <label class="fl full">Bank Account<select class="fi" id="eIncomeBank" onchange="updateIncomeBankPreview()">${incomeBankOpts}</select></label>
+          <div class="fg">
+            <label class="fl">Amount<input class="fi" type="number" min="0" step="0.01" id="eIncomeAmount" placeholder="0.00" oninput="updateIncomeBankPreview()"></label>
+            <label class="fl">Source<input class="fi" id="eIncomeSource" maxlength="80" placeholder="e.g. Salary, Interest"></label>
+            <div class="full">${expenseDateField('eIncomeDate',bankTopUpToday(),previous)}</div>
+            <div class="fl full">Category<div class="ex-choice ep-income-types">
+              ${['Salary','Interest','Refund','Rent','Other'].map((cat,i)=>`<button onclick="this.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('chosen',b===this&&!b.classList.contains('chosen')))" value="${cat}"><b style="background:${['#236746','#3681ad','#5756bc','#9253a5','#bc552c'][i]}">${cat.slice(0,2).toUpperCase()}</b>${cat}</button>`).join('')}
+            </div></div>
+            <div class="fl full">Received into<select hidden id="eIncomeBank">${incomeBankOpts}</select>${expenseSources(true)}</div>
             <div id="eIncomeBankCard" class="income-balance-card">
-              <div class="income-balance-label">Selected Bank Balance</div>
-              <div id="eIncomeCurrentBalance" class="income-balance-value">₹0.00</div>
+              <div class="income-balance-label">Current balance</div>
+              <div id="eIncomeCurrentBalance" class="income-balance-value"></div>
               <div id="eIncomeMinBalance" class="income-balance-note"></div>
             </div>
-            <label class="fl">Add Funds (&#8377;)<input class="fi" type="number" step="0.01" id="eIncomeAmount" value="" placeholder="0.00" oninput="updateIncomeBankPreview()"></label>
-            <label class="fl">Date<input class="fi" type="date" id="eIncomeDate" value="${bankTopUpToday()}" required></label>
             <div id="eIncomePreviewCard" class="income-preview-card">
-              <div class="income-balance-label">Updated Balance</div>
-              <div id="eIncomeNextBalance" class="income-balance-value">₹0.00</div>
+              <div class="income-balance-label">Updated balance</div>
+              <div id="eIncomeNextBalance" class="income-balance-value"></div>
             </div>
+            <label class="fl full">Note<input class="fi" id="eIncomeNote" maxlength="160" placeholder="Optional"></label>
           </div>
         </div>
     `}
     <div class="fa">
-      <button class="btn btn-p" onclick="saveExpense(${id||'null'})">${id?'Update':'Save'}</button>
+      <button class="btn btn-p" id="exSave" onclick="saveExpense(${id||'null'})">${id?'Save changes':'Add expense'}</button>
       <button class="btn btn-g" onclick="closeModal()">Cancel</button>
     </div>`);
+  syncExpenseSources();
+  document.getElementById('modalContent').classList.add('ex-form');
   if (!id) {
-    setExpenseEntryMode('expense');
+    setExpenseEntryMode(mode);
     updateIncomeBankPreview();
   }
   syncExpenseCategoryInputs();
+  if(mode==='category') await toggleExpenseCategoryPanel();
   bindModalSubmit(() => saveExpense(id || null));
   updateExpenseVoiceFormVisibility();
 }
@@ -2663,6 +2711,12 @@ function setExpenseEntryMode(mode) {
   const expenseSection = document.getElementById('expenseFormExpenseSection');
   const incomeSection = document.getElementById('expenseFormIncomeSection');
   const isIncome = window._expenseEntryMode === 'income';
+  const header=document.querySelector('.ex-form .modal-head h3');
+  if(header){
+    header.querySelector('b').textContent=document.getElementById('exSave').textContent=isIncome?'Add income':'Add expense';
+    header.querySelector('small').textContent=isIncome?'Money coming in':'Track what you spent';
+    header.querySelector('.ep-mark').textContent=isIncome?'+':'−';
+  }
   if (expenseBtn) {
     expenseBtn.className = `expense-mode-tab${isIncome ? '' : ' active'}`;
     expenseBtn.setAttribute('aria-selected', isIncome ? 'false' : 'true');
@@ -2727,7 +2781,8 @@ async function saveExpense(id) {
     if (!bank) { toast('Selected bank account was not found', 'error'); return; }
     const transactionDate = document.getElementById('eIncomeDate')?.value;
     if (!transactionDate) { toast('Select a transaction date', 'warning'); return; }
-    const incomeRes = await api('/api/bank-accounts/adjust-balance', { method: 'POST', body: { bank_account_id: incomeBankId, amount: incomeAmount, transaction_date: transactionDate } });
+    const note=Array.from(new Set([document.getElementById('eIncomeSource').value.trim(),document.querySelector('.ep-income-types .chosen')?.value,document.getElementById('eIncomeNote').value.trim()].filter(Boolean))).join(' · ');
+    const incomeRes = await api('/api/bank-accounts/adjust-balance', { method: 'POST', body: { bank_account_id: incomeBankId, amount: incomeAmount, note, transaction_date: transactionDate } });
     if (!incomeRes?.success) { toast(incomeRes?.error || 'Could not add income to bank balance', 'error'); return; }
     closeModal();
     toast(`${fmtCur(incomeAmount)} added to ${bank.bank_name}${bank.account_name ? ` - ${bank.account_name}` : ''}`, 'success');
@@ -2847,7 +2902,7 @@ async function showExpenseScanModal() {
   _expenseScanCommonChargeMode = 'none';
   _expenseScanCommonCardId = '';
   _expenseScanCommonCardDiscount = 0;
-  openModal('Scan Expense From Image', `
+  expensePopup('Scan Expense From Image','Upload a receipt to extract expenses','▣', `
     <div style="display:grid;gap:14px">
       <div style="font-size:13px;color:var(--t2)">Upload a receipt, bill, or expense screenshot. We will read the image, extract draft expense rows, and let you review them before anything is saved.</div>
       <label class="fl full">Receipt Image
@@ -2905,7 +2960,7 @@ function renderExpenseScanReviewModal() {
   const rows = Array.isArray(draft.items) ? draft.items : [];
   const commonDate = _expenseScanCommonDate || draft.purchase_date || todayStr();
   const commonCardSelected = _expenseScanCommonChargeMode === 'card';
-  openModal('Review Scanned Expenses', `
+  expensePopup('Review Scanned Expenses','Check the details before saving','✓', `
     <div style="display:grid;gap:14px">
       <div style="display:grid;gap:8px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--bg)">
         <div style="display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px;color:var(--t2)">
@@ -3174,14 +3229,27 @@ async function saveScannedExpenses() {
   }
 }
 
-async function deleteExpense(id) {
-  if (!await confirmDialog('Delete this expense?')) return;
-  await api(`/api/expenses/${id}`, { method: 'DELETE' });
-  loadExpenses();
+function deleteExpense(id) {
+  const item=_findExpenseById(id);
+  if(!item || item.is_income_history) return;
+  expensePopup('Delete expense?', 'This action cannot be undone.', '×', `
+    <div class="ep-review"><strong>${escHtml(item.item_name)}</strong><b>${fmtCur(item.amount)}</b></div>
+    <div class="fa"><button class="btn btn-g" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-p" onclick="confirmExpenseDelete(${Number(id)},this)">Delete expense</button></div>`,'ep-danger');
+}
+
+async function confirmExpenseDelete(id,button) {
+  button.disabled=true;
+  try {
+    const result=await api(`/api/expenses/${id}`,{method:'DELETE'});
+    if(!result||result.error||result.success===false) throw new Error(result?.error||'Could not delete expense');
+    if(button.isConnected) closeModal();
+    if(currentTab==='expenses') await loadExpenses();
+  } catch(error) {button.disabled=false;toast(error.message,'error');}
 }
 
 function showImportForm() {
-  openModal('Import from CSV', `
+  expensePopup('Import from CSV','Choose a transaction file','↑', `
     <div style="margin-bottom:16px">
       <input type="file" accept=".csv,.txt" id="csvFile" class="fi" onchange="previewCSV()">
       <p style="font-size:12px;color:var(--t3);margin-top:4px">Upload a .csv file with headers for Item, Amount, Date</p>
@@ -3239,7 +3307,7 @@ async function doImport() {
 }
 
 function showExcelImport() {
-  openModal('Import from Excel', `
+  expensePopup('Import from Excel','Choose a spreadsheet','↑', `
     <div style="background:var(--blue-l);border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:12px;color:var(--t2)">
       <b style="color:var(--t1)">Expected columns:</b>
       <span style="margin-left:10px"><b>B</b> Date &nbsp;&middot;&nbsp; <b>D</b> Description &nbsp;&middot;&nbsp; <b>E</b> Debit &nbsp;&middot;&nbsp; <b>F</b> Extras (Y/N)</span>
@@ -14849,16 +14917,16 @@ function showBankModal(id) {
     </div>`);
 }
 
-function showBankTransferModal() {
+function showBankTransferModal(sourceId = null) {
   const accounts = _bankAccounts || [];
   if (accounts.length < 2) {
     toast('Add at least two bank accounts to transfer money', 'warning');
     return;
   }
-  const defaultSource = accounts.find((account) => account.is_default) || accounts[0];
+  const defaultSource = _findBankAccountById(sourceId) || accounts.find((account) => account.is_default) || accounts[0];
   const defaultTarget = accounts.find((account) => Number(account.id) !== Number(defaultSource?.id)) || accounts[1];
   const opts = accounts.map((account) => `<option value="${account.id}">${escHtml(account.bank_name)}${account.account_name ? ` - ${escHtml(account.account_name)}` : ''} (${fmtCur(account.balance || 0)})</option>`).join('');
-  openModal('Transfer Between Bank Accounts', `
+  bankPopup('transfer', 'Transfer Between Bank Accounts', `
     <div class="fg">
       <label class="fl">From Account
         <select class="fi" id="bankTransferFrom" onchange="previewBankTransferSpendable()">${opts}</select>
@@ -15235,7 +15303,7 @@ async function showBankHistoryModal(bankId) {
   }
   _bankHistoryState = { bank, rows: [], filter: 'all', from: '', to: '' };
   window.__modalClassName = 'modal-wide bank-history-modal';
-  openModal(`Bank History - ${escHtml(bank.bank_name)}${bank.account_name ? ` - ${escHtml(bank.account_name)}` : ''}`, `
+  bankPopup('history', `Bank History - ${escHtml(bank.bank_name)}${bank.account_name ? ` - ${escHtml(bank.account_name)}` : ''}`, `
     <div id="bankHistoryModalBody" style="min-height:180px;display:flex;align-items:center;justify-content:center;color:var(--t3)">
       Loading history...
     </div>
@@ -15246,12 +15314,13 @@ async function showBankHistoryModal(bankId) {
   try {
     const result = await api(`/api/banks/${bankId}/history`);
     const rows = Array.isArray(result?.history) ? result.history : [];
-    if (!body) return;
+    if (!body?.isConnected) return;
     _bankHistoryState.rows = rows;
     if (!rows.length) {
       body.innerHTML = `<div class="bank-history-empty">No bank history yet for this account.</div>`;
       return;
     }
+    body.removeAttribute("style");
     refreshBankHistoryModalBody();
   } catch (error) {
     if (body) body.innerHTML = `<div class="bank-history-empty" style="color:var(--em)">Could not load bank history.</div>`;
@@ -15316,15 +15385,21 @@ async function saveBankAccount(id) {
   if (body.account_name && body.account_name.length > 80) { toast('Account name must be 80 characters or fewer', 'warning'); return; }
   if (!Number.isFinite(body.balance) || body.balance < 0) { toast('Current balance must be 0 or more', 'warning'); return; }
   if (!Number.isFinite(body.min_balance) || body.min_balance < 0) { toast('Minimum balance must be 0 or more', 'warning'); return; }
+  const makeDefault = document.getElementById('bkDefault')?.checked && !_findBankAccountById(id)?.is_default;
   const r = id ? await api(`/api/banks/${id}`, { method: 'PUT', body }) : await api('/api/banks', { method: 'POST', body });
-  if (r?.success || r?.id) { closeModal(); toast(id ? 'Account updated' : 'Account added', 'success'); loadBankAccounts(); }
+  if (r?.success || r?.id) {
+    closeModal();
+    if (makeDefault) await setDefaultBank(id || r.id, false);
+    else toast(id ? 'Account updated' : 'Account added', 'success');
+    await loadBankAccounts();
+  }
   else toast(r?.error || 'Failed', 'error');
 }
 
 function showUpdateBalanceModal(id) {
   const a = _findBankAccountById(id);
   if (!a) return;
-  openModal('Update Balance', `
+  bankPopup('money', 'Update Balance', `
     <div style="font-size:13px;color:var(--t2);margin-bottom:12px">${escHtml(a.bank_name)}${a.account_name ? ' â€” ' + escHtml(a.account_name) : ''}</div>
     <label class="fl">Current Balance (&#8377;)<input class="fi" type="number" step="0.01" id="baNewBal" value="${a.balance}" autofocus></label>
     <div class="fa" style="margin-top:14px">
@@ -15343,15 +15418,16 @@ async function doUpdateBalance(id) {
 }
 
 async function deleteBankAccount(id) {
-  if (!await confirmDialog('Delete this bank account?')) return;
+  const account = _findBankAccountById(id);
+  if (!account || !await confirmDialog('Delete ' + escHtml([account.bank_name,account.account_name].filter(Boolean).join(' · ')) + '?<br><small>This cannot be undone.</small>')) return;
   const r = await api(`/api/banks/${id}`, { method: 'DELETE' });
   if (r?.success) { toast('Deleted', 'success'); loadBankAccounts(); }
   else toast(r?.error || 'Failed', 'error');
 }
 
-async function setDefaultBank(id) {
+async function setDefaultBank(id, reload = true) {
   const r = await api(`/api/banks/${id}/default`, { method: 'PUT' });
-  if (r?.success) { toast('Default bank updated', 'success'); loadBankAccounts(); }
+  if (r?.success) { toast('Default bank updated', 'success'); if (reload) loadBankAccounts(); }
   else toast(r?.error || 'Failed', 'error');
 }
 
@@ -15360,21 +15436,122 @@ function bankTopUpToday() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
+function bankPopup(kind, title, html, subtitle = '') {
+  openModal(title, html);
+  const modal = document.getElementById('modalContent');
+  modal.classList.add('bk-pop');
+  const heading = modal.querySelector('h3');
+  heading.insertAdjacentHTML('beforebegin', '<span class="bk-logo">'+bankSymbol(kind)+'</span>');
+  if (subtitle) heading.insertAdjacentHTML('beforeend','<small>'+escHtml(subtitle)+'</small>');
+  const footer = modal.querySelector('.fa, .fd-modal-footer');
+  if (footer) {
+    footer.classList.add('fa');
+    modal.append(footer);
+  }
+  const get = id => modal.querySelector('#'+id);
+  function choices(input, values, label, select) {
+    const wrap = document.createElement('div');
+    wrap.className = 'bk-chips';
+    input.closest('label').after(wrap);
+    values.forEach(v=>{
+      const btn = document.createElement('button');
+      btn.type='button';
+      btn.textContent=label(v);
+      btn.onclick=()=>select(v);
+      wrap.append(btn);
+    });
+    return wrap;
+  }
+  function fill(input, value) {
+    input.value=value;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  const currency = n => fmtCur(n).replace(/\.00$/,'');
+  if (get('baBank')) {
+    const bank=get('baBank'), min=get('baMin'), bal=get('baBal');
+    choices(bank,[...new Set([..._bankAccounts.map(a=>a.bank_name),'HDFC','SBI','ICICI','Axis'])].slice(0,6),v=>v,v=>fill(bank,v));
+    choices(min,[0,1000,5000,10000],currency,v=>fill(min,v));
+    const type=get('baType');
+    const buttons=choices(type,Array.from(type.options),v=>v.text,v=>fill(type,v.value));
+    type.hidden=true;
+    buttons.className='bk-seg';
+    type.closest('label').after(buttons);
+    const sync=()=>Array.from(buttons.children).forEach((btn,i)=>btn.setAttribute('aria-pressed',i===type.selectedIndex));
+    type.oninput=sync;
+    sync();
+    const grid=modal.querySelector('.fg');
+
+    grid.insertAdjacentHTML('afterend',`<div class="bk-result"></div>
+      <label class="bk-check"><input type="checkbox" id="bkDefault"> Default account · used first for expenses</label>`);
+
+    const preview=()=>modal.querySelector('.bk-result').textContent='Spendable balance · '+fmtCur(Number(bal.value)-Number(min.value));
+    min.oninput=bal.oninput=preview;
+    preview();
+  }
+  if (get('bankTransferFrom')) {
+    const amount=get('bankTransferAmount');
+    const source=()=>_findBankAccountById(get('bankTransferFrom').value);
+    choices(amount,['MAX'],v=>v,()=>{
+      const a=source();
+      if(a) fill(amount,Math.max(0,a.balance-a.min_balance).toFixed(2));
+    });
+    get('bankTransferHint').insertAdjacentHTML('afterend','<div class="bk-result"></div>');
+    const preview=()=>{
+      const a=source(), b=_findBankAccountById(get('bankTransferTo').value);
+      if(a&&b) modal.querySelector('.bk-result').textContent=String(a.id)===String(b.id)?'Choose two different accounts':
+        'After transfer · '+a.bank_name+' '+fmtCur(a.balance-Number(amount.value))+' → '+b.bank_name+' '+fmtCur(Number(b.balance)+Number(amount.value));
+    };
+    amount.closest('.modal-body').addEventListener('input',preview);
+    requestAnimationFrame(()=>{if(amount.isConnected) preview();});
+  }
+  if (get('fdTenureYears')) {
+    const years=get('fdTenureYears');
+    const bar=choices(years,[6,12,24,36,60],n=>n<12?n+' months':n/12+' yr',n=>{
+      get('fdTenureDays').value=0;
+      get('fdTenureMonths').value=n%12;
+      fill(years,Math.floor(n/12));
+    });
+    years.closest('.fd-modal-grid').prepend(bar);
+  }
+}
+
 function showBankAddAmount(id) {
-  const account = _bankAccounts.find(item => Number(item.id) === Number(id));
+  const account = _findBankAccountById(id);
   if (!account) return;
-  openModal('Add amount', `<div style="display:grid;gap:16px">
-    <div><strong>${escHtml(account.bank_name)}</strong><p>Current balance: ${fmtCur(account.balance)}</p></div>
-    <label class="fl">Amount to add<input id="bankAddAmount" class="fi" type="number" min="0.01" step="0.01" placeholder="0.00"></label>
-    <label class="fl">Note (optional)<input id="bankAddNote" class="fi" placeholder="e.g. Cash deposit"></label>
-    <label class="fl">Date<input id="bankAddDate" class="fi" type="date" value="${bankTopUpToday()}" required></label>
-    <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn btn-s" onclick="closeModal()">Cancel</button><button id="bankAddSave" type="button" class="btn btn-p" onclick="saveBankAddAmount(${Number(id)})">Add amount</button></div>
-  </div>`);
+  bankPopup('money','Add or remove money',`
+    <div class="bk-seg" id="bkDirection"><button aria-pressed="true">+ Add</button><button aria-pressed="false">− Remove</button></div>
+    <label class="fl">Amount<input id="bankAddAmount" class="fi" type="number" min="0.01" step="0.01" placeholder="0.00"></label>
+    <div class="bk-chips" id="bkQuick"></div>
+    <div class="fg"><label class="fl">Note<input id="bankAddNote" class="fi" placeholder="Optional note"></label>
+    <label class="fl">Date<input id="bankAddDate" class="fi" type="date" value="${bankTopUpToday()}" required></label></div>
+    <div class="bk-chips" id="bkNotes"></div>
+    <div class="bk-result" aria-live="polite"></div>
+    <div class="fa"><button type="button" class="btn btn-g" onclick="closeModal()">Cancel</button><button id="bankAddSave" type="button" class="btn btn-p" onclick="saveBankAddAmount(${Number(id)})">Add amount</button></div>`,[account.bank_name, account.account_name].filter(Boolean).join(' · '));
+  const get=id=>document.getElementById(id);
+  const amount=get('bankAddAmount');
+  const buttons=Array.from(get('bkDirection').children);
+  const preview=()=>document.querySelector('.bk-pop .bk-result').textContent='Now '+fmtCur(account.balance)+' → After '+fmtCur(Number(account.balance)+Number(amount.dataset.sign)*Number(amount.value));
+  function direction(remove) {
+    amount.dataset.sign=remove?'-1':'1';
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed', i===Number(remove)));
+    get('bankAddSave').textContent=remove?'Remove amount':'Add amount';
+    get('bankAddSave').classList.toggle('bk-remove',remove);
+    get('bkQuick').innerHTML=[1000,5000,10000,25000].map(n=>`<button data-value="${n}">${remove?'−':'+'}${n.toLocaleString()}</button>`).join('');
+    get('bkNotes').innerHTML=(remove?['ATM withdrawal','Bank charges','Cheque issued']:['Cash deposit','Salary','Interest credited','Refund']).map(n=>'<button>'+n+'</button>').join('');
+    preview();
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>direction(!!i));
+  get('bkQuick').onclick=e=>{if(e.target.dataset.value){amount.value=Number(amount.value)+Number(e.target.dataset.value);preview();}};
+  get('bkNotes').onclick=e=>{if(e.target.matches('button'))get('bankAddNote').value=e.target.textContent;};
+  amount.oninput=preview;
+  direction(false);
 }
 async function saveBankAddAmount(id) {
   if (bankAddAmountBusy) return;
   const amount = Number(document.getElementById('bankAddAmount')?.value);
   if (!Number.isFinite(amount) || amount <= 0) return toast('Enter a valid positive amount', 'warning');
+  const delta = document.getElementById('bankAddAmount').dataset.sign === '-1' ? -amount : amount;
+  if (delta < -Number(_findBankAccountById(id)?.balance)) return toast('Amount exceeds the balance', 'warning');
   const note = String(document.getElementById('bankAddNote')?.value || '').trim();
   const transactionDate = document.getElementById('bankAddDate')?.value;
   if (!transactionDate) return toast('Select a transaction date', 'warning');
@@ -15382,12 +15559,12 @@ async function saveBankAddAmount(id) {
   bankAddAmountBusy = true;
   if (button) button.disabled = true;
   try {
-    const result = await api('/api/bank-accounts/adjust-balance', { method: 'POST', body: { bank_account_id: Number(id), amount, note, transaction_date: transactionDate } });
-    if (!result?.success) throw new Error(result?.error || 'Could not add amount');
+    const result = await api('/api/bank-accounts/adjust-balance', { method: 'POST', body: { bank_account_id: Number(id), amount: delta, note, transaction_date: transactionDate } });
+    if (!result?.success) throw new Error(result?.error || 'Could not change balance');
     closeModal();
     await loadBankAccounts();
-    toast('Amount added', 'success');
-  } catch (error) { toast(error.message || 'Could not add amount', 'error'); }
+    toast(delta < 0 ? 'Amount removed' : 'Amount added', 'success');
+  } catch (error) { toast(error.message || 'Could not change balance', 'error'); }
   finally { bankAddAmountBusy = false; if (button) button.disabled = false; }
 }
 
@@ -17554,7 +17731,7 @@ function renderBankAccounts() {
 function showBankModal(id) {
   const found = id ? _findBankAccountById(id) : null;
   const a = found || { bank_name: '', account_name: '', account_type: 'savings', balance: '', min_balance: '' };
-  openModal(id ? 'Edit Bank Account' : 'Add Bank Account', `
+  bankPopup('account', id ? 'Edit Bank Account' : 'Add Bank Account', `
     <div class="fg">
       <label class="fl">Bank Name *<input class="fi" id="baBank" value="${escHtml(a.bank_name)}" placeholder="e.g. HDFC, SBI, ICICI" maxlength="80"></label>
       <label class="fl">Account Name<input class="fi" id="baName" value="${escHtml(a.account_name || '')}" placeholder="e.g. Primary Savings" maxlength="80"></label>
@@ -17572,6 +17749,8 @@ function showBankModal(id) {
       <button class="btn btn-p" onclick="saveBankAccount(${id || 'null'})">${id ? 'Update' : 'Add Account'}</button>
       <button class="btn btn-g" onclick="closeModal()">Cancel</button>
     </div>`);
+  const toggle=document.getElementById('bkDefault');
+  toggle.disabled=toggle.checked=!!a.is_default;
   bindModalSubmit(() => saveBankAccount(id || null));
 }
 
@@ -19335,7 +19514,7 @@ async function showFixedDepositModal(id = null, seed = null) {
   const source = seed || fd || null;
   const duration = fixedDepositDurationParts(source || {});
   window.__modalClassName = 'modal-wide fixed-deposit-modal-shell';
-  openModal(fd ? 'Edit Fixed Deposit' : 'Add Fixed Deposit', `
+  bankPopup('fd', fd ? 'Edit Fixed Deposit' : 'Add Fixed Deposit', `
     <div class="fd-modal-shell">
       <div class="fd-modal-scroll">
         <div class="fd-modal-section fd-modal-section-hero">
@@ -19480,7 +19659,8 @@ async function saveFixedDeposit(id) {
 }
 
 async function deleteFixedDeposit(id) {
-  if (!await confirmDialog('Delete this fixed deposit?')) return;
+  const item = _fixedDeposits.find(fd=>String(fd.id)===String(id));
+  if (!item || !await confirmDialog('Delete fixed deposit ' + escHtml(item.fd_number || item.bank_name) + '?<br><small>This cannot be undone.</small>')) return;
   const result = await api(`/api/fixed-deposits/${id}`, { method: 'DELETE' });
   if (result?.success) {
     toast('FD deleted', 'success');
@@ -19521,7 +19701,7 @@ function showFixedDepositImportModal() {
         </table>
       </div>
     </div>` : '';
-  openModal('Import Fixed Deposits', `
+  bankPopup('fd', 'Import Fixed Deposits', `
     <div class="fg">
       <label class="fl full">Excel File<input class="fi" type="file" id="fdImportFile" accept=".xlsx,.xls,.ods"></label>
       <label class="fl">Person Name *<input class="fi" id="fdImportPersonName" value="${escHtml(importPersonValue)}" placeholder="Whose FD is this?"></label>
@@ -19603,244 +19783,110 @@ async function doCcPayFromPlanner(cycleId) {
   else toast(r?.error || 'Failed', 'error');
 }
 
+const bankPalette = ['#1D4F7A','#2F7A6B','#8E5BA8','#B4533A','#C27C0E','#5C6BC0','#3B7EA1'];
+function bankSymbol(key) {
+  const paths = {
+    edit:'M13 5H4v15h15v-9 M9 15l1-4L19 2l3 3-9 9z',
+    delete:'M3 6h18M9 6V3h6v3M5 6l2 15h10l2-15M10 10v7m4-7v7',
+    transfer:'M3 7h17l-5-5M21 17H4l5 5',
+    account:'M2 9l10-6 10 6H2zM5 12v7m7-7v7m7-7v7M2 21h20',
+    history:'M3 12a9 9 0 1 1 3 7M3 5v7h7m2-5v6l4 2',
+    fd:'M4 4h16v16H4zM4 9h16M8 2v4m8-4v4M8 15l3 2 5-5',
+    money:'M3 6h18v13H3zM15 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0M3 6l14-4v4',
+    star:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z'
+  };
+  return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+}
+
+function bankCardHtml(a, index) {
+  const id = Number(a.id), free = a.balance - a.min_balance;
+  const share = a.balance > 0 ? Math.max(0, 100 * free / a.balance) : 0;
+  const initials = a.bank_name.trim().split(/\s+/).map(w => w[0]).join('');
+  return `<article class="bk-card ${a.is_default ? 'bk-default' : ''}" id="bankCard_${id}">
+    ${a.is_default ? '<div class="bk-ribbon">★ DEFAULT ACCOUNT <span>Used first for expenses</span></div>' : ''}
+    <div class="bk-line">
+      <span class="bk-logo" style="background:${bankPalette[index % bankPalette.length]}">${escHtml((initials.length > 1 ? initials : a.bank_name).slice(0,3).toUpperCase())}</span>
+      <div class="bk-grow"><strong>${escHtml([a.bank_name,a.account_name].filter(Boolean).join(' · '))}</strong><small>${escHtml(a.account_type || '')}</small></div>
+      <button title="Edit account" aria-label="Edit account" onclick="showBankModal(${id})">${bankSymbol('edit')}</button>
+      <button class="bk-star" title="${a.is_default?'Default account':'Set as default'}" aria-label="Set as default" aria-pressed="${!!a.is_default}" ${a.is_default?'disabled':''} onclick="setDefaultBank(${id})">${bankSymbol('star')}</button>
+      <button class="bk-del" title="Delete account" aria-label="Delete account" onclick="deleteBankAccount(${id})">${bankSymbol('delete')}</button>
+    </div>
+    <button class="bk-value" id="bankBalWrap_${id}" title="Update balance" onclick="showUpdateBalanceModal(${id})">${fmtCur(a.balance)} ${bankSymbol('edit')}</button>
+    <div class="bk-track"><i style="width:${share}%"></i><i class="bk-hatch"></i></div>
+    <div><b class="${free<0?'bk-del':''}">${fmtCur(free)}</b> spendable · ${fmtCur(a.min_balance)} locked</div>
+    ${free < 1000 ? '<span class="bk-warning">'+(free < 0 ? 'Below minimum balance' : 'Close to minimum balance')+'</span>' : ''}
+    <div class="bk-bottom bk-card-actions">
+      <button class="bk-primary" onclick="showBankAddAmount(${id})">+ Add / − Remove</button>
+      <button onclick="showBankTransferModal(${id})">${bankSymbol('transfer')} Transfer</button>
+      <button onclick="showBankHistoryModal(${id})">${bankSymbol('history')} History</button>
+    </div>
+  </article>`;
+}
+
+function depositTiming(fd) {
+  const end = Date.parse(String(fd.maturity_date).slice(0,10));
+  const start = Date.parse(String(fd.deposit_date).slice(0,10));
+  const left = Math.round((end - Date.parse(todayStr())) / 86400000);
+  const expired = fd.status === 'expired' || left < 0;
+  const progress = expired ? 100 : end > start ? Math.max(0, Math.min(100,100 - 100 * left / ((end-start) / 86400000))) : 0;
+  return {expired, left, progress, soon: !expired && left <= 90};
+}
+
+function depositCardHtml(fd) {
+  const {expired,left,progress,soon} = depositTiming(fd);
+  const id = Number(fd.id);
+  return `<article class="bk-card">
+    <div class="bk-line"><div class="bk-grow"><strong>${escHtml(fd.bank_name)} · ${escHtml(fd.person_name)}</strong>
+      <div>${escHtml(fd.fd_number)} · ${Number(fd.interest_rate).toFixed(2)}% p.a.</div></div>
+      <span class="bk-status ${expired||soon?'bk-warning':''}">${expired?'Matured':soon?'Due soon':'Ongoing'}</span></div>
+    <div class="bk-stats">${[['Deposited',fd.amount_deposited],['Interest',fd.interest_amount],['At maturity',fd.maturity_amount]].map(([title,n])=>`<div>${title}<b>${fmtCur(n)}</b></div>`).join('')}</div>
+    <div class="bk-track"><i style="width:${progress}%"></i></div>
+    <div class="bk-line bk-dates">${escHtml(fd.deposit_date || '–')} <b>${expired?'Matured':Number.isFinite(left)?left+' days left':''}</b> ${escHtml(fd.maturity_date || '–')}</div>
+    <div class="bk-line bk-bottom"><span class="bk-grow">${fd.notify_enabled || fd.email_enabled ? Number(fd.reminder_days_before)+'d before · '+escHtml(fd.reminder_frequency || 'once') : 'Reminders off'}</span>
+      <button onclick="renewFixedDeposit(${id})">↻ Renew</button><button onclick="showFixedDepositModal(${id})">Edit</button>
+      <button class="bk-del" aria-label="Delete FD" onclick="deleteFixedDeposit(${id})">${bankSymbol('delete')}</button></div>
+  </article>`;
+}
+
 function renderBankAccounts() {
-  const accounts = _bankAccounts;
-  const totalBal = accounts.reduce((s, a) => s + a.balance, 0);
-  const totalMin = accounts.reduce((s, a) => s + a.min_balance, 0);
-  const spendable = totalBal - totalMin;
-
-  const statBar = `
-    <div class="bank-summary-bar">
-      <div class="bank-stat"><div class="lbl">Total Balance</div><div class="val">${fmtCur(totalBal)}</div></div>
-      <div class="bank-stat"><div class="lbl">Locked (Min Balance)</div><div class="val red">${fmtCur(totalMin)}</div></div>
-      <div class="bank-stat"><div class="lbl">Spendable</div><div class="val green">${fmtCur(spendable)}</div></div>
-      <div class="bank-stat"><div class="lbl">Accounts</div><div class="val">${accounts.length}</div></div>
-    </div>`;
-
-  const grid = accounts.length
-    ? accounts.map((a) => {
-        const spnd = a.balance - a.min_balance;
-        const typeLabel = { savings: 'Savings', current: 'Current', salary: 'Salary' }[a.account_type] || a.account_type;
-        return `<div class="bank-card${a.is_default ? ' bank-card-default' : ''}" id="bankCard_${a.id}">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start">
-            <div>
-              <div class="bank-card-name">${escHtml(a.bank_name)}${a.account_name ? ' - ' + escHtml(a.account_name) : ''}
-                ${a.is_default ? '<span class="bank-default-badge">Default</span>' : ''}
-              </div>
-              <div class="bank-card-type">${typeLabel}</div>
-            </div>
-          </div>
-          <div class="bank-card-balance-wrap" id="bankBalWrap_${a.id}" onclick="stopEvent(event);startBalanceEdit(${a.id}, ${a.balance})" title="Click to edit balance">
-            <div class="bank-card-balance bank-bal-display" id="bankBalDisplay_${a.id}">${fmtCur(a.balance)}</div>
-            <span class="bank-bal-edit-hint">Edit</span>
-          </div>
-          <div class="bank-card-spendable" id="bankSpend_${a.id}">Spendable: ${fmtCur(Math.max(0, spnd))}</div>
-          <div class="bank-card-minbal">Min. balance locked: ${fmtCur(a.min_balance)}</div>
-          <div class="bank-card-actions" onclick="stopEvent(event)">
-            <button class="btn btn-p btn-sm" onclick="showBankAddAmount(${a.id})">+ Add amount</button>
-            <button class="btn btn-s btn-sm" onclick="showBankModal(${a.id})">Edit</button>
-            <button class="btn btn-s btn-sm" onclick="showBankHistoryModal(${a.id})">History</button>
-            ${!a.is_default ? `<button class="btn btn-sm" style="border:1px solid var(--acc);background:transparent;color:var(--acc)" onclick="setDefaultBank(${a.id})">Set Default</button>` : ''}
-            <button class="btn-d" onclick="deleteBankAccount(${a.id})">Delete</button>
-          </div>
-        </div>`;
-      }).join('')
-    : `<div style="color:var(--t3);text-align:center;padding:40px;background:var(--white);border-radius:16px;border:2px dashed var(--border);grid-column:1/-1">
-        <div style="font-size:32px;margin-bottom:12px">Bank</div>
-        <div style="font-weight:600;margin-bottom:6px">No bank accounts added yet</div>
-        <div style="font-size:13px">Click "Add Account" to track your balances</div>
-      </div>`;
-
-  const fdRows = fixedDepositFilteredRows();
-  const fdPageState = fixedDepositPageState(fdRows);
-  const fdTotals = fdRows.reduce((acc, item) => {
-    acc.amount_deposited += Number(item.amount_deposited || 0);
-    acc.maturity_amount += Number(item.maturity_amount || 0);
-    acc.interest_amount += Number(item.interest_amount || 0);
-    acc.count += 1;
-    if (String(item.status || '').toLowerCase() === 'expired') acc.expired += 1;
-    else acc.ongoing += 1;
-    return acc;
-  }, { amount_deposited: 0, maturity_amount: 0, interest_amount: 0, count: 0, ongoing: 0, expired: 0 });
-  const fdPeopleOptions = ['all', ...(_fixedDepositPeople || [])]
-    .map((person) => `<option value="${escHtml(person)}" ${String(person) === String(_fixedDepositPersonFilter) ? 'selected' : ''}>${escHtml(person === 'all' ? 'All people' : person)}</option>`)
-    .join('');
-  const fdTableRows = fdRows.length ? fdPageState.pageRows.map((item) => `
-      <tr>
-        <td style="padding:6px 8px;width:94px">
-          <div style="display:flex;gap:2px;justify-content:flex-start;white-space:nowrap">
-            <button class="btn-d" style="color:var(--green);display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0" onclick="renewFixedDeposit(${item.id})" title="Renew FD" aria-label="Renew FD">${fixedDepositActionIcon('renew')}</button>
-            <button class="btn-d" style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0" onclick="showFixedDepositModal(${item.id})" title="Edit FD" aria-label="Edit FD">${fixedDepositActionIcon('edit')}</button>
-            <button class="btn-d" style="color:var(--em);display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0" onclick="deleteFixedDeposit(${item.id})" title="Delete FD" aria-label="Delete FD">${fixedDepositActionIcon('delete')}</button>
-          </div>
-        </td>
-        <td style="padding:6px 8px;width:102px">${fixedDepositStatusChip(item.status)}</td>
-        <td style="padding:8px 10px">${escHtml(item.person_name || '-')}</td>
-        <td style="padding:8px 10px">${escHtml(item.bank_name || '-')}</td>
-        <td style="padding:8px 10px;font-family:var(--mono)">${escHtml(item.fd_number || '-')}</td>
-        <td style="padding:8px 10px;text-align:right">${Number(item.interest_rate || 0).toFixed(2)}%</td>
-        <td style="padding:8px 10px">${escHtml(item.deposit_date || '-')}</td>
-        <td style="padding:8px 10px">${escHtml(item.maturity_date || '-')}</td>
-        <td style="padding:8px 10px;text-align:right;font-weight:600">${fmtCur(item.amount_deposited || 0)}</td>
-        <td style="padding:8px 10px;text-align:right;font-weight:600">${fmtCur(item.maturity_amount || 0)}</td>
-        <td style="padding:8px 10px;text-align:right">${fmtCur(item.interest_amount || 0)}</td>
-        <td style="padding:8px 10px;font-size:12px">${item.notify_enabled || item.email_enabled ? `${Number(item.reminder_days_before || 0)}d before · ${escHtml(String(item.reminder_frequency || 'once'))}` : 'Off'}</td>
-      </tr>`).join('') : '<tr><td colspan="12" style="text-align:center;color:var(--t3);padding:18px">No fixed deposits match these filters yet.</td></tr>';
-  if (_showBankFixedDepositsPanel) {
-    document.getElementById('main').innerHTML = `
-      <div class="tab-content">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-          <div style="display:flex;align-items:center;gap:12px">
-            <button class="btn btn-s btn-sm" onclick="toggleBankFixedDepositsPanel(false)">← Back</button>
-            <div>
-              <div style="font-size:20px;font-weight:800;color:var(--t1)">Fixed Deposits</div>
-              <div style="font-size:13px;color:var(--t3)">${fdTotals.count} FDs · Deposited ${fmtCur(fdTotals.amount_deposited || 0)} · Interest ${fmtCur(fdTotals.interest_amount || 0)}</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-s btn-sm" onclick="downloadFixedDepositsPdf()">PDF</button>
-            <button class="btn btn-s btn-sm" onclick="showFixedDepositImportModal()">Import Excel</button>
-            <button class="btn btn-p btn-sm" onclick="showFixedDepositModal()">+ Add FD</button>
-          </div>
-        </div>
-        <div class="summary-card" style="margin-bottom:18px">
-          <div class="summary-top">
-            <div>
-              <div class="summary-label">FIXED DEPOSITS</div>
-              <div class="summary-amount">${fmtCur(fdTotals.maturity_amount || 0)}</div>
-              <div class="summary-words">${fdTotals.count} FDs · Deposited ${fmtCur(fdTotals.amount_deposited || 0)} · Interest ${fmtCur(fdTotals.interest_amount || 0)}</div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap">
-              <div class="count-box"><div class="num">${fdTotals.ongoing}</div><div class="lbl">ongoing</div></div>
-              <div class="count-box" style="background:#fff1f1;border:1px solid #f0b8b8;box-shadow:none">
-                <div class="num" style="color:#c72626">${fdTotals.expired}</div>
-                <div class="lbl" style="color:#a61b1b;opacity:1">expired</div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="card" style="padding:14px;margin-bottom:16px">
-          ${fixedDepositFilterControlsHtml(fdPeopleOptions)}
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th style="width:94px">Action</th>
-              <th style="width:102px">Status</th>
-              <th>Person</th>
-              <th>Bank</th>
-              <th>FD No.</th>
-              <th style="text-align:right">Rate</th>
-              <th>Deposit</th>
-              <th>Maturity</th>
-              <th style="text-align:right">Deposited</th>
-              <th style="text-align:right">Matured</th>
-              <th style="text-align:right">Interest</th>
-              <th>Reminder</th>
-            </tr></thead>
-            <tbody>${fdTableRows}</tbody>
-          </table>
-        </div>
-        ${fixedDepositPaginationHtml(fdPageState)}
-      </div>`;
-    repairMojibakeInNode(document.getElementById('main'));
-    return;
+  const fd = _showBankFixedDepositsPanel;
+  const accounts = [..._bankAccounts].sort((a,b)=>Number(!!b.is_default)-Number(!!a.is_default));
+  const sum = (items, field) => items.reduce((v,a)=>v+Number(a[field]||0),0);
+  const total = sum(accounts,'balance'), locked = sum(accounts,'min_balance');
+  const rows = fd ? fixedDepositFilteredRows() : _fixedDeposits;
+  const page = fixedDepositPageState(rows);
+  const matured = rows.filter(a=>depositTiming(a).expired).length;
+  const maturity = fmtCur(sum(rows,'maturity_amount'));
+  const deposited = fmtCur(sum(rows,'amount_deposited'));
+  const percent = n => total > 0 ? Math.max(0,n/total*100) : 0;
+  const people = ['all',..._fixedDepositPeople].map(p=>`<option value="${escHtml(p)}" ${p===_fixedDepositPersonFilter?'selected':''}>${escHtml(p==='all'?'All people':p)}</option>`).join('');
+  const main = document.getElementById('main');
+  const search = main.querySelector('.bk-filter input[oninput]');
+  const caret = search && document.activeElement === search ? search.selectionStart : null;
+  main.innerHTML = `<div class="tab-content bk">
+    <div class="bk-line bk-head"><div><small>Money</small><h1>${fd?'Fixed deposits':'Bank accounts'}</h1></div>
+      <div class="bk-seg"><button aria-pressed="${!fd}" onclick="toggleBankFixedDepositsPanel(false)">Bank accounts</button><button aria-pressed="${fd}" onclick="toggleBankFixedDepositsPanel(true)">Fixed deposits</button></div></div>
+    ${fd ? `<section class="bk-hero"><small>Value at maturity</small><div class="bk-total">${maturity}</div>
+      ${rows.length} FDs · Deposited ${deposited} · Interest ${fmtCur(sum(rows,'interest_amount'))}
+      <div class="bk-line bk-flags"><span>${rows.length-matured} ongoing</span><span>${matured} matured</span><span>${rows.filter(a=>depositTiming(a).soon).length} due in 90 days</span></div></section>
+      <section class="bk-panel"><div class="bk-filter">${fixedDepositFilterControlsHtml(people)}
+      <div class="bk-line"><button onclick="downloadFixedDepositsPdf()">PDF</button><button onclick="showFixedDepositImportModal()">Import Excel</button><button class="bk-primary" onclick="showFixedDepositModal()">+ Add FD</button></div></div>
+      <div class="bk-grid bk-deposits">${page.pageRows.map(depositCardHtml).join('') || 'No fixed deposits match these filters.'}</div>
+      ${fixedDepositPaginationHtml(page)}</section>` :
+    `<section class="bk-hero"><div class="bk-line bk-head"><div><small>Spendable balance</small><div class="bk-total">${fmtCur(total-locked)}</div>${escHtml(amountWords(total-locked))}</div>
+      <div class="bk-line"><button onclick="showBankTransferModal()">${bankSymbol('transfer')} Transfer</button><button onclick="showBankModal()">+ Add account</button></div></div>
+      <div class="bk-track">${accounts.map((a,i)=>`<i style="background:${bankPalette[i%7]};width:${percent(a.balance-a.min_balance)}%"></i>`).join('')}<i class="bk-hatch" style="flex:0 1 ${percent(locked)}%"></i></div>
+      <div class="bk-line bk-legend">${accounts.map((a,i)=>`<span><i style="background:${bankPalette[i%7]}"></i>${escHtml(a.bank_name)} ${Math.round(percent(a.balance))}%${a.is_default?' ★ default':''}</span>`).join('')}</div>
+      <div class="bk-stats">${[['Total balance',fmtCur(total)],['Locked (min balance)',fmtCur(locked)],['Accounts · FDs',accounts.length+' · '+rows.length]].map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+    </section>
+    <div class="bk-grid">${accounts.map(bankCardHtml).join('')}<button class="bk-new" onclick="showBankModal()"><span>＋</span>Add bank account</button></div>
+    <button class="bk-teaser" onclick="toggleBankFixedDepositsPanel(true)">${bankSymbol('fd')}<span class="bk-grow"><strong>Fixed deposits</strong>${rows.length-matured} ongoing · ${matured} matured · Deposited ${deposited}</span><b>${maturity}</b> Open →</button>`}
+  </div>`;
+  if (caret !== null && fd) {
+    const input = main.querySelector('.bk-filter input[oninput]');
+    input.focus({preventScroll:true});
+    input.setSelectionRange(caret,caret);
   }
-
-  const fdLegacySectionFinal = `
-    <div class="summary-card" style="margin:24px 0 18px">
-      <div class="summary-top">
-        <div>
-          <div class="summary-label">FIXED DEPOSITS</div>
-          <div class="summary-amount">${fmtCur(fdTotals.maturity_amount || 0)}</div>
-          <div class="summary-words">${fdTotals.count} FDs · Deposited ${fmtCur(fdTotals.amount_deposited || 0)} · Interest ${fmtCur(fdTotals.interest_amount || 0)}</div>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <div class="count-box"><div class="num">${fdTotals.ongoing}</div><div class="lbl">ongoing</div></div>
-          <div class="count-box" style="background:#fff1f1;border:1px solid #f0b8b8;box-shadow:none">
-            <div class="num" style="color:#c72626">${fdTotals.expired}</div>
-            <div class="lbl" style="color:#a61b1b;opacity:1">expired</div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="card" style="padding:14px;margin-bottom:16px">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
-        <div style="font-size:16px;font-weight:700;color:var(--t1)">Fixed Deposits</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-s btn-sm" onclick="downloadFixedDepositsPdf()">PDF</button>
-          <button class="btn btn-s btn-sm" onclick="showFixedDepositImportModal()">Import Excel</button>
-          <button class="btn btn-p btn-sm" onclick="showFixedDepositModal()">+ Add FD</button>
-        </div>
-      </div>
-      ${fixedDepositFilterControlsHtml(fdPeopleOptions)}
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr>
-          <th style="width:94px">Action</th>
-          <th style="width:102px">Status</th>
-          <th>Person</th>
-          <th>Bank</th>
-          <th>FD No.</th>
-          <th style="text-align:right">Rate</th>
-          <th>Deposit</th>
-          <th>Maturity</th>
-          <th style="text-align:right">Deposited</th>
-          <th style="text-align:right">Matured</th>
-          <th style="text-align:right">Interest</th>
-          <th>Reminder</th>
-        </tr></thead>
-        <tbody>${fdTableRows}</tbody>
-      </table>
-    </div>
-    ${fixedDepositPaginationHtml(fdPageState)}`;
-  const fdTile = `
-    <div class="bank-card" style="cursor:pointer" onclick="toggleBankFixedDepositsPanel(true)">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
-        <div>
-          <div class="bank-card-name">Fixed Deposits</div>
-          <div class="bank-card-type">${fdTotals.count} FDs</div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-          <span style="padding:6px 10px;border-radius:999px;background:#eef9f1;color:#1f7a45;border:1px solid #c7e8d2;font-size:12px;font-weight:700">${fdTotals.ongoing} ongoing</span>
-          <span style="padding:6px 10px;border-radius:999px;background:#fff1f1;color:#c72626;border:1px solid #f0b8b8;font-size:12px;font-weight:700">${fdTotals.expired} expired</span>
-        </div>
-      </div>
-      <div class="bank-card-balance" style="margin-top:20px">${fmtCur(fdTotals.maturity_amount || 0)}</div>
-      <div class="bank-card-spendable">Deposited: ${fmtCur(fdTotals.amount_deposited || 0)}</div>
-      <div class="bank-card-minbal">Interest: ${fmtCur(fdTotals.interest_amount || 0)}</div>
-      <div class="bank-card-actions" onclick="stopEvent(event)">
-        <button class="btn btn-s btn-sm" onclick="toggleBankFixedDepositsPanel(true)">Open FDs</button>
-        <button class="btn btn-p btn-sm" onclick="showFixedDepositModal()">+ Add FD</button>
-      </div>
-    </div>`;
-  const fdSection = `<div class="bank-grid" style="margin-top:18px">${fdTile}</div>`;
-
-  document.getElementById('main').innerHTML = `
-    <div class="tab-content">
-      <div class="summary-card" style="margin-bottom:20px">
-        <div class="summary-top">
-          <div>
-            <div class="summary-label">TOTAL SPENDABLE BALANCE</div>
-            <div class="summary-amount">${fmtCur(spendable)}</div>
-            <div class="summary-words">${amountWords(spendable)}</div>
-          </div>
-          <div class="count-box"><div class="num">${accounts.length}</div><div class="lbl">accounts</div></div>
-        </div>
-      </div>
-      ${statBar}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">
-        <div style="font-size:16px;font-weight:700">My Bank Accounts</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-s btn-sm" onclick="showBankTransferModal()">Transfer</button>
-          <button class="btn btn-p btn-sm" onclick="showBankModal()">+ Add Account</button>
-        </div>
-      </div>
-      <div class="bank-grid">${grid}</div>
-      ${fdSection}
-    </div>`;
-  repairMojibakeInNode(document.getElementById('main'));
 }
 
 function societyMonthLabel(monthKey) {

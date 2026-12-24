@@ -15,6 +15,7 @@
     const old=document.querySelector('#modalContent .modal-body'),scroll=state?.view===view?old?.scrollTop||0:0;
     window.__modalClassName='pm-workbook-modal';window.__modalOverlayClassName='pw-workbook-overlay';
     openModal('Payment manager',html);
+    document.querySelector('#modalContent .modal-head h3')?.insertAdjacentHTML('beforebegin','<span class="ls-mark">PM</span>');
     document.querySelector('#modalContent .modal-body').scrollTop=scroll;
     if(state)state.view=view;
   }
@@ -26,7 +27,7 @@
     }catch(e){toast(e.message,'error');}
   };
   function list(){
-    modal(`<div class="pw-shell"><div class="pw-toolbar"><p>Create a split, choose who shares each expense, and keep a payment checklist.</p>${button('+ New split','pwNew()',true)}</div><div class="pw-list">${state.saved.length?state.saved.map(w=>`<button class="pw-saved" onclick="pwOpen(${w.id})"><span><b>${esc(w.document.title)}</b><small>${esc(w.document.date)} · ${w.document.people.length} members · ${w.plan.paid_count}/${w.document.people.length} paid</small><small>${w.posted?(w.synced?'Live Split updated':'Saved changes need syncing'):'Draft'}</small></span><strong>${formatLiveSplitMoney(w.plan.total,w.document.currency_code)}</strong></button>`).join(''):'<p>No saved splits yet.</p>'}</div></div>`);
+    modal(`<div class="pw-shell pw-index"><div class="pw-toolbar"><p>Pick a saved split or start a new one.</p>${button('+ New split','pwNew()',true)}</div><div class="pw-list">${state.saved.length?state.saved.map(w=>`<button class="pw-saved" onclick="pwOpen(${w.id})"><i class="ls-mark">${esc(String(w.document.title || "Split").trim().split(/\s+/).map(word=>word[0]).join("").slice(0,2).toUpperCase())}</i><span><b>${esc(w.document.title)}</b><small>${esc(w.document.date)} · ${w.document.people.length} members · ${w.plan.paid_count}/${w.document.people.length} paid</small><small>${w.posted?(w.synced?'Live Split updated':'Saved changes need syncing'):'Draft'}</small></span><strong>${formatLiveSplitMoney(w.plan.total,w.document.currency_code)}</strong></button>`).join(''):'<p>No saved splits yet.</p>'}</div></div>`);
   }
   window.pwNew=()=>{state.doc=M().fresh(typeof todayLocal==='function'?todayLocal():new Date().toISOString().slice(0,10),window._currentUser?.currency_code||'INR');state.doc.people[0].name=window._currentUser?.display_name||window._currentUser?.username||'You';state.record=null;state.tab='details';state.rounding=new Set();state.remainder=new Set();render();};
   window.pwOpen=async id=>{try{const r=await apiCall('/api/live-split/payment-workbooks/'+id);state.record=r.workbook;state.doc=structuredClone(r.workbook.document);state.tab='payments';state.rounding=new Set();state.remainder=new Set();render();}catch(e){toast(e.message,'error');}};
