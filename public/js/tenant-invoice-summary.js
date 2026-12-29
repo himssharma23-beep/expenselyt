@@ -29,5 +29,67 @@
     const totalsText = tenants.length ? `${tenants.map(tenant => `${tenant.name} - ${amount(tenant.total)}`).join(', ')}\nTotal - ${amount(total)}` : '';
     return { tenants, total, totalsText, text: [...tenants.map(tenant => tenant.text), totalsText].filter(Boolean).join('\n\n') };
   }
-  return { build };
+  function balance(invoice) {
+    const total = Math.round(Number(invoice.total_amount || 0)*100);
+    const paid = invoice.payment_status === 'paid' ? total : Math.min(total,Math.max(0,Math.round(Number(invoice.paid_amount || 0)*100)));
+    return {total:total/100,paid:paid/100,due:(total-paid)/100,settled:paid>=total};
+  }
+
+  function stats(invoices) {
+    const values = invoices.map(balance);
+    const sum = key => Math.round(values.reduce((n,v)=>n+v[key],0)*100)/100;
+    const total=sum('total'), paid=sum('paid');
+    return {total,paid,due:sum('due'),count:values.length,paidCount:values.filter(v=>v.settled).length,
+      percent:total>0?Math.min(100,paid/total*100):values.length?100:0};
+  }
+
+  function generationMonth(month, tenants, invoices) {
+    if(!tenants.length || !tenants.every(t=>invoices.some(i=>String(i.tenant_id)===String(t.id) && i.invoice_month===month))) return month;
+    const [y,m]=month.split('-').map(Number);
+    return (m===12?y+1:y)+'-'+String(m%12+1).padStart(2,'0');
+  }
+
+  function draft(invoice, tenant, building, monthLabel, kind, money) {
+    const {total,paid,due,settled}=balance(invoice);
+    const name=invoice.tenant_name_snapshot || tenant?.tenant_name || 'Tenant';
+    const room=invoice.room_label_snapshot;
+    const intro=`Hi ${name},\n${[building,room,monthLabel].filter(Boolean).join(' · ')}`;
+    const phone=String(tenant?.contact_number||'').trim();
+    const digits=phone.replace(/\D/g,'');
+    const number=/^\+?[\d() -]+$/.test(phone) && /^[1-9]\d{9,14}$/.test(digits)
+      ? (digits.length===10 && !phone.startsWith('+')?'91':'')+digits : '';
+    const remaining=settled?'Paid in full.':`Balance due: ${money(due)}`;
+    const dueDate=!settled && invoice.due_date?'\nDue date: '+String(invoice.due_date).slice(0,10):'';
+    let body;
+    if(kind==='Receipt') body=`Payment received: ${money(paid)}\n${remaining}\nThank you!`;
+    else if(kind==='Reminder') body=`A friendly rent payment reminder.\n${remaining}${dueDate}`;
+    else {
+      const lines=build([invoice],invoice.invoice_month).tenants[0].text.split('\n').slice(1,-1);
+      body=[...lines,'Total: '+money(total),'Received: '+money(paid),remaining+dueDate].join('\n');
+    }
+    const text=intro+'\n\n'+body;
+    const query='text='+encodeURIComponent(text);
+    return {name,number,text,web:`https://wa.me/${number}?${query}`,app:'whatsapp://send?'+(number?'phone='+number+'&':'')+query};
+  }
+
+  function status(invoice) {
+    const b=balance(invoice);
+    return b.settled?'Paid':b.paid>0?'Partial':'Pending';
+  }
+
+  function breakdown(invoices) {
+    const totals=new Map();
+    for(const row of invoices){
+      const key=String(row.tenant_id);
+      const group=totals.get(key)||{key,name:row.tenant_name_snapshot||'Tenant',rent:0,power:0,units:0,total:0};
+      group.rent+=Number(row.rent_amount_snapshot||0);
+      group.power+=Number(row.electricity_amount||0);
+      group.units+=Number(row.electricity_units_used||0);
+      group.total+=Number(row.total_amount||0);
+      totals.set(key,group);
+    }
+    return Array.from(totals.values(),g=>({...g,other:Math.round((g.total-g.rent-g.power)*100)/100,units:Math.round(g.units*100)/100}))
+      .sort((a,b)=>b.units-a.units);
+  }
+  return { build, balance, stats, generationMonth, draft, status, breakdown };
 });

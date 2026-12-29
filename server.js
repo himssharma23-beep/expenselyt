@@ -46,6 +46,8 @@ if (!fs.existsSync('./public/uploads/profile')) fs.mkdirSync('./public/uploads/p
 // ─── CORS (for mobile app) ────────────────────────────────────
 app.use(securityHeaders);
 app.use(corsForApp);
+// Meta verifies this callback without an Expense Lite session.
+app.get('/api/whatsapp/webhook', require('./routes/whatsapp-verification'));
 
 // ─── Middleware ───────────────────────────────────────────────
 app.use(express.json({ limit: '25mb' }));

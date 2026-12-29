@@ -47,3 +47,31 @@ test('web and mobile use identical summary formatting', () => {
   assert.equal(fs.readFileSync(mobilePath, 'utf8'), fs.readFileSync(path.resolve(__dirname, '../public/js/tenant-invoice-summary.js'), 'utf8'));
   assert.deepEqual(require(mobilePath).build(invoices, '2026-11'), summary.build(invoices, '2026-11'));
 });
+
+test('billing progress includes partial payments and uses saved amounts', () => {
+  const first={...invoices[0],tenant_id:2,total_amount:123.45,paid_amount:20.15,payment_status:'partial_paid'};
+  const second={...invoices[1],tenant_id:3,total_amount:200,payment_status:'paid'};
+  const stats=summary.stats([first,second]);
+  assert.equal(stats.due,103.3);
+  assert.equal(stats.paid,220.15);
+  assert.equal(stats.paidCount,1);
+  assert.equal(summary.status(first),'Partial');
+  assert.equal(summary.stats([]).percent,0);
+  assert.equal(summary.breakdown([first,first])[0].units,152);
+});
+test('next billing month requires every active tenant, including roommates',()=>{
+  const active=[{id:1,room_id:3},{id:2,room_id:3}];
+  const rows=[{tenant_id:1,invoice_month:'2026-12'}];
+  assert.equal(summary.generationMonth('2026-12',active,rows),'2026-12');
+  assert.equal(summary.generationMonth('2026-12',active,[...rows,{tenant_id:2,invoice_month:'2026-12'}]),'2027-01');
+});
+test('draft links contain only the selected bill and the correct payment amounts',()=>{
+  const row={...invoices[0],paid_amount:910,payment_status:'partial_paid'};
+  const draft=summary.draft(row,{contact_number:'+91 99999 99999'},'A & B','Nov 2026','Reminder',String);
+  assert.equal(new URL(draft.web).pathname,'/919999999999');
+  assert.equal(new URL(draft.app).searchParams.get('text'),draft.text);
+  assert.match(draft.text,/Balance due: 12000/);
+  const receipt=summary.draft(row,{},'A & B','Nov 2026','Receipt',String);
+  assert.match(receipt.text,/Payment received: 910/);
+  assert.equal(new URL(receipt.web).pathname,'/');
+});

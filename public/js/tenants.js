@@ -719,9 +719,19 @@ function updateTenantBulkInvoiceRow(tenantId) {
   updateTenantBulkInvoiceTotals();
 }
 
+function tenantBulkIncluded(tenant) {
+  return tenant.is_active && String(tenant.building_id) === String(_selectedTenantBuildingId)
+    && document.getElementById(`tenantBulkInclude_${Number(tenant.id)}`)?.checked;
+}
+
 function updateTenantBulkInvoiceTotals() {
   const monthKey = document.getElementById('tenantBulkInvoiceMonth')?.value || tenantCurrentMonthKey();
-  const tenants = (_tenantOverview?.tenants || []).filter((tenant) => String(tenant.building_id) === String(_selectedTenantBuildingId) && tenant.is_active);
+  const tenants = (_tenantOverview?.tenants || []).filter(tenantBulkIncluded);
+  const button = document.getElementById('tn-generate');
+  if (button) {
+    button.closest('button').disabled = !tenants.length;
+    button.textContent = `Generate ${tenants.length} bill${tenants.length===1?'':'s'}`;
+  }
   const total = tenantNum(tenants.reduce((sum, tenant) => sum + tenantBulkInvoiceEstimate(tenant, monthKey).total, 0));
   const totalEl = document.getElementById('tenantBulkInvoiceGrandTotal');
   if (totalEl) totalEl.textContent = fmtCur(total);
@@ -1011,6 +1021,34 @@ async function downloadTenantMonthInvoicesPdf(buildingId = _selectedTenantBuildi
   return downloadSharedWebReport('downloadTenantMonthInvoicesPdf', [buildingId, monthKey], { building: tenantFindBuilding(buildingId), monthInvoices: getTenantMonthInvoices(tenantFindBuilding(buildingId), monthKey) });
 }
 
+function tenantReportBreakdown(invoices) {
+  const rows=tenantInvoiceSummary.breakdown(invoices);
+  if(!rows.length)return '';
+  const max=Math.max(1,rows[0].units);
+  return `${tnMetrics(invoices)}<div class="tn-breakdown">
+    <section class="tn-panel"><h3>Bill breakdown</h3>
+    <div style="overflow:auto"><table><thead><tr><th>Tenant</th><th>Rent</th><th>Power</th><th>Other</th><th>Total</th></tr></thead>
+    <tbody>${rows.map(row=>`<tr><td>${escHtml(row.name)}</td>${[row.rent,row.power,row.other,row.total].map(v=>`<td>${fmtCur(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
+    <section class="tn-panel"><h3>Electricity units</h3>${rows.map(row=>`<div class="tn-line"><div class="tn-grow">${escHtml(row.name)}</div><b>${row.units} u</b></div>
+      <div class="tn-track"><i style="width:${Math.max(0,100*row.units/max)}%"></i></div>`).join('')}</section>
+    </div>`;
+}
+
+function downloadTenantReportCsv(){
+  const building=tenantFindBuilding(_selectedTenantBuildingId);
+  const rows=tenantInvoiceSummary.breakdown(getTenantReportSnapshot(building).filteredInvoices);
+  if(!rows.length)return toast('No invoices in this selection','warning');
+  const lines=rows.map(row=>{
+    const name=String(row.name).replace(/^([\s]*[=+@-])/,"'$1").replace(/"/g,'""');
+    return [`"${name}"`,row.rent,row.power,row.other,row.total,row.units].join(',');
+  });
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob(['\uFEFFTenant,Rent,Power,Other,Total,Units\r\n'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  link.download='tenant-bills.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
+
 function renderTenantReportsTab(building) {
   const snapshot = getTenantReportSnapshot(building);
   const {
@@ -1034,6 +1072,7 @@ function renderTenantReportsTab(building) {
             <div class="tenant-ledger-section-title">Reports Filters</div>
             <div class="tenant-ledger-section-sub">Check totals by year, month range, tenant, or room.</div>
           </div>
+          <button class="btn btn-s btn-sm" onclick="downloadTenantReportCsv()">Export CSV</button>
           <button class="btn btn-s btn-sm" onclick="downloadTenantReportPdf(${Number(building?.id || 0)})">Report PDF</button>
         </div>
         <div class="tenant-ledger-report-filters">
@@ -1073,6 +1112,7 @@ function renderTenantReportsTab(building) {
         </div>
       </div>
 
+      ${tenantReportBreakdown(snapshot.filteredInvoices)}
       <div class="tenant-ledger-report-stats">
         <div class="card tenant-ledger-section-card">
           <div class="tenant-ledger-section-kicker">Selected Total</div>
@@ -1213,119 +1253,157 @@ function renderTenantBuildingsRail(buildings = []) {
   }).join('');
 }
 
-function renderTenantOverviewTab(building, selectedTenant) {
-  const rooms = building?.rooms || [];
-  const occupied = rooms.filter((room) => room.active_tenant);
-  const vacant = rooms.filter((room) => !room.active_tenant);
-  const tenants = occupied.map((room) => room.active_tenant).filter(Boolean);
-  const totalRent = occupied.reduce((sum, room) => sum + tenantNum(room.active_tenant?.rent_amount || room.default_rent || 0), 0);
-  const highestRent = Math.max(1, ...occupied.map((room) => tenantNum(room.active_tenant?.rent_amount || room.default_rent || 0)));
-  return `
-    <div class="tenant-ledger-overview-grid">
-      <div class="card tenant-ledger-section-card">
-        <div class="tenant-ledger-section-head">
-          <div>
-            <div class="tenant-ledger-section-title">Rooms</div>
-            <div class="tenant-ledger-section-sub">${rooms.length} rooms - ${occupied.length} occupied</div>
-          </div>
-          <button class="btn btn-p btn-sm" onclick="showTenantRoomModal()">+ Add Room</button>
-        </div>
-        <div class="tenant-ledger-overview-meter">
-          <div class="tenant-ledger-overview-meter-fill" style="width:${rooms.length ? Math.round((occupied.length / rooms.length) * 100) : 0}%"></div>
-        </div>
-        <div class="tenant-ledger-overview-split">
-          <div class="tenant-ledger-overview-metric">
-            <div class="tenant-ledger-overview-metric-label">Occupied</div>
-            <div class="tenant-ledger-overview-metric-value">${occupied.length}</div>
-          </div>
-          <div class="tenant-ledger-overview-metric">
-            <div class="tenant-ledger-overview-metric-label">Vacant</div>
-            <div class="tenant-ledger-overview-metric-value">${vacant.length}</div>
-          </div>
-        </div>
-        <div class="tenant-ledger-room-list tenant-ledger-room-list-compact">
-          ${rooms.length ? rooms.map((room) => `
-            <div class="tenant-ledger-room-row">
-              <div class="tenant-ledger-room-main">
-                <span class="tenant-ledger-room-icon tenant-ledger-room-icon-${tenantRoomTone(room)}">${room.active_tenant ? 'O' : 'V'}</span>
-                <div class="tenant-ledger-room-copy">
-                  <div class="tenant-ledger-room-title">${escHtml(room.room_label || 'Room')}</div>
-                  <div class="tenant-ledger-room-sub">${escHtml(room.floor_label || room.room_type || 'No floor/type')}</div>
-                  <div class="tenant-ledger-room-status ${room.active_tenant ? 'occupied' : 'vacant'}">${room.active_tenant ? `Occupied by ${escHtml(room.active_tenant.tenant_name || 'Tenant')}` : 'Vacant'}</div>
-                </div>
-              </div>
-              <div class="tenant-ledger-room-side">
-                <div class="tenant-ledger-room-rent">${fmtCur(room.default_rent || room.active_tenant?.rent_amount || 0)}/mo</div>
-                <div class="tenant-ledger-room-actions tenant-ledger-front-actions">
-                  <button class="trip-icon-btn" title="Edit Room" onclick="showTenantRoomModal(${Number(room.id)})">${tenantActionIcon('edit')}</button>
-                  <button class="trip-icon-btn danger" title="Delete Room" onclick="deleteTenantRoom(${Number(room.id)})">${tenantActionIcon('delete')}</button>
-                </div>
-              </div>
-            </div>`).join('') : '<div style="color:var(--t3);font-size:13px">No rooms yet.</div>'}
-        </div>
-      </div>
-      <div class="card tenant-ledger-section-card">
-        <div class="tenant-ledger-section-head">
-          <div>
-            <div class="tenant-ledger-section-title">Tenants</div>
-            <div class="tenant-ledger-section-sub">${tenants.length} active tenant${tenants.length === 1 ? '' : 's'} in this building</div>
-          </div>
-          ${tenants.length ? `<button class="btn btn-s btn-sm" onclick="setTenantPageTab('tenants')">View All</button>` : '<button class="btn btn-p btn-sm" onclick="showTenantRecordModal()">+ Add Tenant</button>'}
-        </div>
-        <div class="tenant-ledger-overview-meter tenant-ledger-overview-meter-gold">
-          <div class="tenant-ledger-overview-meter-fill tenant-ledger-overview-meter-fill-gold" style="width:${rooms.length ? Math.round((tenants.length / rooms.length) * 100) : 0}%"></div>
-        </div>
-        <div class="tenant-ledger-overview-split">
-          <div class="tenant-ledger-overview-metric">
-            <div class="tenant-ledger-overview-metric-label">Monthly Rent</div>
-            <div class="tenant-ledger-overview-metric-value">${fmtCur(totalRent)}</div>
-          </div>
-          <div class="tenant-ledger-overview-metric">
-            <div class="tenant-ledger-overview-metric-label">Selected</div>
-            <div class="tenant-ledger-overview-metric-value">${selectedTenant ? escHtml(tenantInitials(selectedTenant.tenant_name)) : '-'}</div>
-          </div>
-        </div>
-        ${tenants.length ? `
-          <div class="tenant-ledger-tenant-graph-list">
-            ${tenants.map((tenant) => {
-              const room = tenantFindRoom(tenant.room_id);
-              const rent = tenantNum(tenant.rent_amount || 0);
-              const width = Math.max(18, Math.round((rent / highestRent) * 100));
-              return `
-                <button type="button" class="tenant-ledger-tenant-graph-row ${String(selectedTenant?.id || '') === String(tenant.id) ? 'active' : ''}" onclick="openTenantRecord(${Number(tenant.id)})">
-                  <div class="tenant-ledger-tenant-graph-main">
-                    <span class="tenant-ledger-tenant-avatar">${tenantInitials(tenant.tenant_name)}</span>
-                    <div>
-                      <div class="tenant-ledger-tenant-name">${escHtml(tenant.tenant_name || 'Tenant')}</div>
-                      <div class="tenant-ledger-tenant-sub">${escHtml(room?.room_label || '-')} - Started ${escHtml(tenantDateLabel(tenant.start_date))}</div>
-                    </div>
-                  </div>
-                  <div class="tenant-ledger-tenant-graph-bar-wrap">
-                    <div class="tenant-ledger-tenant-graph-bar" style="width:${width}%"></div>
-                    <div class="tenant-ledger-tenant-graph-value">${fmtCur(rent)}</div>
-                  </div>
-                </button>`;
-            }).join('')}
-          </div>
-        ` : `
-          <div style="margin-top:14px;color:var(--t3);font-size:13px">No active tenants in this building yet.</div>
-        `}
-      </div>
-    </div>`;
+function tenantDialog(title,html) {
+  const [action,...details] = title.split(' - ');
+  const building = escHtml(tenantFindBuilding(_selectedTenantBuildingId)?.name || '');
+  const bulk = action === 'Generate Monthly Bills';
+  const subtitle = bulk ? [building,'One reading per tenant'].filter(Boolean).join(' · ')
+    : action === 'Add Building' ? 'A new property with its own rooms and tenants'
+    : details.join(' - ') || (action === 'Edit Building' ? 'Property name, address and notes' : building);
+  const symbol = bulk ? '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>' : /^Add/.test(action) ? '+' : /^Edit/.test(action) ? '✎'
+    : /Share|WhatsApp/.test(action) ? '↗' : /Payment/.test(action) ? '₹' : /Meter/.test(action) ? '⚡' : '▤';
+  openModal(`<span class="tn-mark" aria-hidden="true">${symbol}</span><span>${bulk?'Generate monthly bills':action}${subtitle?`<small>${subtitle}</small>`:''}</span>`,html);
+  const modal = document.getElementById('modalContent');
+  modal.classList.add('tn-dialog');
+  const close = modal.querySelector('.modal-head-actions button:last-child');
+  close.textContent = '×';
+  close.setAttribute('aria-label','Close');
+}
+
+function tnAvatar(name) {
+  const text=String(name||'T').trim();
+  const color=['#206443','#3655b8','#b85237','#9456a4'][text.charCodeAt(0)%4] || '#206443';
+  return `<span class="tn-avatar" style="background:${color}">${escHtml(text.slice(0,1).toUpperCase())}</span>`;
+}
+
+function tnWhatsApp(tenantId=0,invoiceId=0) {
+  return `<button type="button" class="trip-icon-btn tn-wa" title="WhatsApp bills" aria-label="WhatsApp bills" onclick="event.stopPropagation();openTenantDrafts(${Number(tenantId)},${Number(invoiceId)})"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 21l1.3-4.7A9.5 9.5 0 1 1 8 20z M8 7q-2 2 0 5t5 4q3 1 4-2l-3-1.5-1.3 1.3q-2.5-1.2-3.5-3.5L10.5 9 9.4 7z"/></svg></button>`;
+}
+
+function openTenantDrafts(tenantId=0,invoiceId=0) {
+  const building=tenantFindBuilding(_selectedTenantBuildingId);
+  const bills=getTenantBuildingInvoices(building).filter(i=>!tenantId||Number(i.tenant_id)===tenantId);
+  const months=[...new Set(bills.map(i=>i.invoice_month))].sort().reverse();
+  const month=bills.find(i=>Number(i.id)===invoiceId)?.invoice_month || (months.includes(tenantCurrentMonthKey())?tenantCurrentMonthKey():months[0]);
+  const opened=new Set();
+  tenantDialog('Send on WhatsApp',`<div id="tn-compose">
+    <div class="tn-line"><select class="fi" aria-label="Billing month">${months.map(m=>`<option value="${escHtml(m)}" ${m===month?'selected':''}>${escHtml(tenantMonthLabel(m))}</option>`).join('')}</select>
+    ${[['Bill','Reminder','Receipt'],['All','Pending','Paid']].map(values=>`<div class="tn-segment">${values.map((v,i)=>`<button aria-pressed="${!i}">${v}</button>`).join('')}</div>`).join('')}</div>
+    <div id="tn-recipients"></div>
+    <p>Review the draft and press Send in WhatsApp. Without a valid number, choose the contact there.</p>
+    </div><div class="fa"><button class="btn btn-s" onclick="closeModal()">Done</button></div>`);
+  const root=document.getElementById('tn-compose');
+  const select=root.querySelector('select');
+  const list=root.querySelector('#tn-recipients');
+  function render(){
+    const [kind,status]=[...root.querySelectorAll('[aria-pressed=true]')].map(b=>b.textContent);
+    const rows=bills.filter(i=>{
+      const b=tenantInvoiceSummary.balance(i);
+      return i.invoice_month===select.value && (status==='All'||b.settled===(status==='Paid')) &&
+        (kind!=='Receipt'||b.paid>0) && (kind!=='Reminder'||!b.settled);
+    }).sort((a,b)=>Number(Number(b.id)===invoiceId)-Number(Number(a.id)===invoiceId));
+    const keys=rows.map(i=>kind+'-'+i.id);
+    const next=keys.findIndex(k=>!opened.has(k));
+    list.innerHTML=`<div class="tn-line tn-notice">${keys.filter(k=>opened.has(k)).length} of ${rows.length} opened
+      ${next<0?'':`<button class="tn-green">Open next · ${escHtml(rows[next].tenant_name_snapshot||'Tenant')}</button>`}</div>`+
+      (rows.map((i,index)=>{
+        const tenant=tenantFindRecord(i.tenant_id);
+        const d=tenantInvoiceSummary.draft(i,tenant,building.name,tenantMonthLabel(i.invoice_month),kind,fmtCur);
+        return `<div class="tn-recipient"><div class="tn-line">${tnAvatar(d.name)}
+          <div class="tn-grow"><b>${escHtml(d.name)} · ${fmtCur(i.total_amount)}</b><small>${escHtml(d.number||'Choose contact in WhatsApp')} · ${tenantInvoiceStatusLabel(i.payment_status)}</small></div>
+          <button class="btn btn-s btn-sm">Preview</button>
+          <a href="${escHtml(d.web)}" class="tn-green" target="_blank" rel="noopener noreferrer">${opened.has(keys[index])?'Reopen':'Open'}</a></div>
+          <pre hidden>${escHtml(d.text)}</pre></div>`;
+      }).join('')||'<p>No matching invoices. Reminders require a balance and receipts require payment.</p>');
+    const links=list.querySelectorAll('a');
+    list.querySelector('.tn-notice button')?.addEventListener('click',()=>links[next].click());
+    links.forEach((link,index)=>{
+      link.onclick=()=>{opened.add(keys[index]);setTimeout(render,0);};
+      link.previousElementSibling.onclick=()=>{const pre=link.closest('.tn-recipient').querySelector('pre');pre.hidden=!pre.hidden;};
+    });
+  }
+  select.onchange=render;
+  root.querySelectorAll('.tn-segment button').forEach(btn=>btn.onclick=()=>{
+    for(const b of btn.parentElement.children)b.setAttribute('aria-pressed',String(b===btn));
+    render();
+  });
+  render();
+}
+
+function tnMetrics(rows) {
+  const values=tenantInvoiceSummary.stats(rows);
+  return `<div class="tn-metrics">${[['Billed',values.total],['Collected',values.paid],['Pending',values.due]].map(([key,value])=>`<div>${key}<strong>${fmtCur(value)}</strong></div>`).join('')}</div>`;
+}
+
+function tnBills(building,active,rows) {
+  const month=tenantCurrentMonthKey();
+  const stats=tenantInvoiceSummary.stats(rows);
+  const target=tenantInvoiceSummary.generationMonth(month,active,rows);
+  return `<section class="tn-panel tn-bills"><div class="tn-line">
+    <div class="tn-grow"><h3>${tenantMonthLabel(month)} bills</h3><small>${fmtCur(stats.paid)} collected of ${fmtCur(stats.total)} · ${rows.length-stats.paidCount} pending</small></div>
+    ${rows.length?`<button class="btn btn-s btn-sm" onclick="copyTenantInvoiceSummary('all','${month}')">Copy summary</button>
+    <button class="tn-green" onclick="openTenantDrafts()">Send on WhatsApp</button>`:''}
+    ${active.length?`<button class="btn btn-p btn-sm" onclick="showTenantBulkInvoiceModal('${target}')">Generate ${tenantMonthLabel(target)} bills</button>`:''}
+    </div><div class="tn-track"><i style="width:${stats.percent}%"></i></div>
+    <div class="tn-line">${rows.map(i=>`<button class="tn-bill" onclick="showTenantInvoiceViewModal(${Number(i.id)})">
+      ${tnAvatar(i.tenant_name_snapshot)}<span class="tn-grow"><b>${escHtml(i.tenant_name_snapshot||'Tenant')}</b><small>${fmtCur(i.total_amount)}</small></span>
+      ${tenantChip(tenantInvoiceStatusLabel(i.payment_status),tenantInvoiceStatusTone(i.payment_status))}</button>`).join('')||'<small>No bills generated for this month.</small>'}</div>
+  </section>`;
+}
+
+function renderTenantOverviewTab(building,active,rows) {
+  const rooms=building.rooms||[];
+  const occupied=rooms.filter(room=>room.active_tenant||active.some(t=>String(t.room_id)===String(room.id))).length;
+  return tnBills(building,active,rows)+`<div class="tenant-ledger-overview-grid">
+    <section class="tn-panel"><div class="tn-line"><div class="tn-grow"><h3>Rooms</h3><small>${rooms.length} rooms · ${occupied} occupied</small></div>
+      <button class="btn btn-s btn-sm" onclick="showTenantRoomModal()">+ Room</button></div>
+      ${rooms.map((room,index)=>{
+        const occupants=active.filter(t=>String(t.room_id)===String(room.id));
+        const names=occupants.map(t=>t.tenant_name);
+        const roomRent=occupants.reduce((sum,t)=>sum+tenantNum(t.rent_amount),0);
+        return `<div class="tn-item"><span class="tn-number">${index+1}</span>
+          <div class="tn-grow"><b>${escHtml(room.room_label||'Room')}</b> <span>${escHtml(room.floor_label||room.room_type||'')}</span>
+          <small>${names.length?'Occupied by '+escHtml(names.join(', ')):'Vacant'}</small></div>
+          <strong>${fmtCur(roomRent)}/mo</strong>
+          <button class="trip-icon-btn" title="Edit room" onclick="showTenantRoomModal(${Number(room.id)})">${tenantActionIcon('edit')}</button>
+          <button class="trip-icon-btn danger" title="Delete room" onclick="deleteTenantRoom(${Number(room.id)})">${tenantActionIcon('delete')}</button></div>`;
+      }).join('')||'<p>No rooms yet.</p>'}
+    </section>
+    <section class="tn-panel"><div class="tn-line"><div class="tn-grow"><h3>Active tenants</h3><small>${active.length} active in ${escHtml(building.name)}</small></div>
+      <button class="btn btn-s btn-sm" onclick="setTenantPageTab('tenants')">View all</button></div>
+      ${active.map(t=>`<div class="tn-item">${tnAvatar(t.tenant_name)}
+        <button class="tn-grow" onclick="showTenantRecordDetailsModal(${Number(t.id)})"><b>${escHtml(t.tenant_name)}</b>
+          <small>${escHtml(tenantFindRoom(t.room_id)?.room_label||'Room')} · Since ${escHtml(tenantDateLabel(t.start_date))}</small></button>
+        <strong>${fmtCur(t.rent_amount)}</strong>${tnWhatsApp(t.id)}</div>`).join('')||'<p>No active tenants yet.</p>'}
+    </section></div>`;
+}
+
+function filterTenantRows(mode) {
+  const root=document.querySelector('.tn-records');
+  const q=root.querySelector('input').value.trim().toLowerCase();
+  if(mode) root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(mode===b.dataset.mode)));
+  const selected=root.querySelector('[aria-pressed=true]').dataset.mode;
+  const rows=root.querySelectorAll('tr[data-state]');
+  let visible=0;
+  rows.forEach(row=>{
+    const matches=(selected==='all'||row.dataset.state===selected)&&row.dataset.search.includes(q);
+    row.style.display=matches?'':'none';
+    if(matches)visible++;
+  });
+  root.querySelector('.tn-empty').hidden=!!visible;
 }
 
 function renderTenantRecordsTab(building) {
   const rooms = building?.rooms || [];
   const tenants = (_tenantOverview?.tenants || []).filter((tenant) => String(tenant.building_id) === String(building?.id || ''));
   return `
-    <div class="card tenant-ledger-section-card tenant-ledger-table-card">
-      <div class="tenant-ledger-section-head">
-        <div>
-          <div class="tenant-ledger-section-title">Tenant Records</div>
-          <div class="tenant-ledger-section-sub">Keep contracts, vehicles, charges, and tenant items together.</div>
-        </div>
-        <button class="btn btn-p btn-sm" onclick="showTenantRecordModal()">+ Add Tenant</button>
+    <div class="card tenant-ledger-section-card tenant-ledger-table-card tn-records">
+      <div class="tn-line">
+        <div class="tn-segment">${['active','past','all'].map(mode=>`<button data-mode="${mode}" aria-pressed="${mode==='active'}" onclick="filterTenantRows('${mode}')">${mode==='all'?'All':(mode==='active'?'Active':'Past')+' · '+tenants.filter(t=>tenantIsInactive(t)===(mode==='past')).length}</button>`).join('')}</div>
+        <input class="fi tn-grow" placeholder="Search name, room or phone" aria-label="Search tenants" oninput="filterTenantRows()">
+        <button class="btn btn-p btn-sm" onclick="showTenantRecordModal()">+ Tenant</button>
       </div>
+      <p class="tn-empty" hidden>No matching tenants.</p>
       <div class="tenant-ledger-table-wrap">
         <table>
           <thead>
@@ -1335,7 +1413,6 @@ function renderTenantRecordsTab(building) {
               <th>Contact</th>
               <th>Rent</th>
               <th>Charges</th>
-              <th>Contract</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -1343,25 +1420,21 @@ function renderTenantRecordsTab(building) {
             ${tenants.length ? tenants.map((tenant) => {
               const room = rooms.find((item) => String(item.id) === String(tenant.room_id));
               const charges = tenantNum(tenant.sewerage_charge) + tenantNum(tenant.water_charge) + tenantNum(tenant.cleaning_charge);
-              const contractLabel = [
-                tenant.contract_months ? `${Number(tenant.contract_months)} months` : '',
-                tenant.end_date ? `Till ${fmtDate(tenant.end_date)}` : '',
-              ].filter(Boolean).join(' · ') || '-';
               const portalPhone = String(tenant.contact_number || '').replace(/\D+/g, '').slice(-10);
               return `
-                <tr onclick="openTenantRecord(${Number(tenant.id)})" style="cursor:pointer;background:${String(tenant.id) === String(_selectedTenantRecordId) ? '#f5fbf7' : ''}">
+                <tr data-state="${tenantIsInactive(tenant)?'past':'active'}" data-search="${escHtml([tenant.tenant_name,room?.room_label,tenant.contact_number].join(' ').toLowerCase())}" onclick="showTenantRecordDetailsModal(${Number(tenant.id)})" style="cursor:pointer;background:${String(tenant.id) === String(_selectedTenantRecordId) ? '#f5fbf7' : ''}">
                   <td>
                     <div style="font-weight:800;color:var(--t1)">${escHtml(tenant.tenant_name || 'Tenant')}</div>
-                    <div style="font-size:12px;color:var(--t3);margin-top:4px">${tenant.is_active ? 'Active' : 'Inactive'}</div>
+                    <div style="font-size:12px;color:var(--t3);margin-top:4px">${tenantIsInactive(tenant)?'Past':'Active'}</div>
                   </td>
                   <td>${escHtml(room?.room_label || '-')}</td>
                   <td>${escHtml(tenant.contact_number || '-')}</td>
                   <td>${fmtCur(tenant.rent_amount || 0)}</td>
                   <td>${fmtCur(charges)}</td>
-                  <td>${escHtml(contractLabel)}</td>
                   <td class="tenant-ledger-actions-cell">
                     <div class="tenant-ledger-front-actions">
                       <button class="trip-icon-btn" title="View Details" onclick="event.stopPropagation();showTenantRecordDetailsModal(${Number(tenant.id)})">${tenantActionIcon('view')}</button>
+                      ${tnWhatsApp(tenant.id)}
                       ${portalPhone ? `<button class="trip-icon-btn" title="Open Tenant Portal" onclick="event.stopPropagation();openTenantPortalForPhone('${portalPhone}')">${tenantActionIcon('portal')}</button>` : ''}
                       <button class="trip-icon-btn" title="Generate Invoice" onclick="event.stopPropagation();showTenantInvoiceModal(${Number(tenant.id)})">${tenantActionIcon('invoice')}</button>
                       <button class="trip-icon-btn" title="Import Invoices" onclick="event.stopPropagation();showTenantInvoiceImportModal(${Number(tenant.id)})">${tenantActionIcon('import')}</button>
@@ -1370,7 +1443,7 @@ function renderTenantRecordsTab(building) {
                     </div>
                   </td>
                 </tr>`;
-            }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--t3)">No tenant records in this building yet.</td></tr>'}
+            }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--t3)">No tenant records in this building yet.</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -1378,7 +1451,9 @@ function renderTenantRecordsTab(building) {
 }
 
 function renderTenantInvoicesTab(building) {
-  const { buildingTenants, invoices, years, months, activeYear, activeTenantId, activeActivity, activeMonthFrom, activeMonthTo } = getTenantFilteredInvoices(building);
+  const { buildingTenants, invoices:matching, years, months, activeYear, activeTenantId, activeActivity, activeMonthFrom, activeMonthTo } = getTenantFilteredInvoices(building);
+  const status=_tenantInvoiceFilters.status||'All';
+  const invoices=matching.filter(i=>status==='All'||tenantInvoiceSummary.status(i)===status);
   const pagedInvoices = tenantPaginate(invoices, _tenantInvoicePager.page, _tenantInvoicePager.pageSize);
   _tenantInvoicePager.page = pagedInvoices.page;
   const composeTenantId = activeTenantId !== 'all'
@@ -1396,10 +1471,13 @@ function renderTenantInvoicesTab(building) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
           <button class="btn btn-s btn-sm" onclick="showTenantInvoiceSummaryModal()">Monthly Summary</button>
           <button class="btn btn-s btn-sm" onclick="showTenantMonthInvoiceExportModal(${Number(building?.id || 0)})">Month PDF / Share</button>
+          <button class="tn-green" onclick="openTenantDrafts()">WhatsApp</button>
           <button class="btn btn-s btn-sm" onclick="showTenantBulkInvoiceModal()">Bulk Generate</button>
           ${composeTenantId ? `<button class="btn btn-p btn-sm" onclick="showTenantInvoiceModal(${Number(composeTenantId)})">Generate Invoice</button>` : ''}
         </div>
       </div>
+      ${tnMetrics(matching)}
+      <div class="tn-segment">${['All','Pending','Partial','Paid'].map(v=>`<button aria-pressed="${v===status}" onclick="setTenantInvoiceFilter('status','${v}')">${v}</button>`).join('')}</div>
       <div class="tenant-ledger-report-filters" style="margin-top:16px">
         <label class="fl">Tenant
           <select class="fi" onchange="setTenantInvoiceFilter('tenant_id', this.value)">
@@ -1468,6 +1546,7 @@ function renderTenantInvoicesTab(building) {
                 <td>${escHtml(tenantDateLabel(invoice.due_date))}</td>
                 <td class="tenant-ledger-actions-cell">
                   <div class="tenant-ledger-front-actions">
+                    ${tnWhatsApp(invoice.tenant_id,invoice.id)}
                     <button class="trip-icon-btn" title="View Invoice" onclick="showTenantInvoiceViewModal(${Number(invoice.id)})">${tenantActionIcon('view')}</button>
                     <button class="trip-icon-btn" title="Download Invoice PDF" onclick="downloadTenantInvoicePdf(${Number(invoice.id)})">${tenantActionIcon('pdf')}</button>
                     <button class="trip-icon-btn" title="Share Invoice" onclick="showTenantInvoiceShareModal(${Number(invoice.id)})">${tenantActionIcon('share')}</button>
@@ -1496,20 +1575,28 @@ function renderTenantsPage() {
   const overview = _tenantOverview || { buildings: [], rooms: [], tenants: [], invoices: [], totals: {} };
   const buildings = overview.buildings || [];
   const selectedBuilding = tenantFindBuilding(_selectedTenantBuildingId);
-  const selectedTenant = tenantFindRecord(_selectedTenantRecordId);
   const emptyBlock = `
     <div class="card" style="padding:56px;text-align:center">
       <div style="font-size:28px;font-weight:900;color:var(--t1)">Create your first building</div>
       <div style="font-size:14px;color:var(--t2);line-height:1.7;margin-top:10px">Track rooms, tenant contracts, vehicles, charges, items provided, and monthly invoices in one place.</div>
       <button class="btn btn-p" style="margin-top:18px" onclick="showTenantBuildingModal()">+ Add Building</button>
     </div>`;
-  const tabs = [
-    ['overview', 'Overview'],
-    ['tenants', 'Tenants'],
-    ['invoices', 'Invoices'],
-    ['inverters', 'Inverters'],
-    ['reports', 'Reports'],
-  ].map(([key, label]) => `<button type="button" class="tenant-ledger-tab ${_tenantPageTab === key ? 'active' : ''}" data-tenant-tab="${escHtml(key)}" onclick="setTenantPageTab('${key}')">${label}</button>`).join('');
+  const selectedRooms=selectedBuilding?.rooms||[];
+  const active=(overview.tenants||[]).filter(t=>String(t.building_id)===String(selectedBuilding?.id)&&!tenantIsInactive(t));
+  const occupied=selectedRooms.filter(room=>room.active_tenant||active.some(t=>String(t.room_id)===String(room.id))).length;
+  const rent=active.reduce((sum,t)=>sum+tenantNum(t.rent_amount),0);
+  const invoices=getTenantBuildingInvoices(selectedBuilding);
+  const rows=getTenantMonthInvoices(selectedBuilding,tenantCurrentMonthKey());
+  const stats=tenantInvoiceSummary.stats(rows);
+  const badges={tenants:active.length,invoices:rows.length};
+  const tabs=[['overview','Overview'],['tenants','Tenants'],['invoices','Invoices'],['inverters','Inverters'],['reports','Reports']]
+    .map(([key,label])=>`<button class="tenant-ledger-tab ${_tenantPageTab===key?'active':''}" data-tenant-tab="${key}">${label} <span>${badges[key]??'·'}</span></button>`).join('');
+  const metrics=[
+    ['Rooms',selectedRooms.length,`${occupied} occupied · ${selectedRooms.length-occupied} vacant`],
+    ['Monthly rent',fmtCur(rent),active.length+' active tenants'],
+    [tenantMonthLabel(tenantCurrentMonthKey())+' billed',fmtCur(stats.total),`${stats.paidCount} of ${rows.length} paid`],
+    ['Invoices',invoices.length,'Saved snapshots']
+  ];
   const buildingOptions = buildings.map((building) => `
     <option value="${Number(building.id)}" ${String(building.id) === String(_selectedTenantBuildingId) ? 'selected' : ''}>${escHtml(building.name || 'Building')}</option>
   `).join('');
@@ -1523,123 +1610,39 @@ function renderTenantsPage() {
         ? renderTenantInvoicesTab(selectedBuilding)
         : _tenantPageTab === 'reports'
           ? renderTenantReportsTab(selectedBuilding)
-        : renderTenantOverviewTab(selectedBuilding, selectedTenant);
-  const selectedRooms = selectedBuilding?.rooms || [];
-  const selectedOccupied = selectedRooms.filter((room) => room.active_tenant);
-  const selectedVacant = selectedRooms.filter((room) => !room.active_tenant);
-  const selectedBuildingRent = selectedOccupied.reduce((sum, room) => sum + tenantNum(room.active_tenant?.rent_amount || room.default_rent || 0), 0);
-  const selectedBuildingInvoices = (_tenantOverview?.invoices || []).filter((invoice) => {
-    const tenant = tenantFindRecord(invoice.tenant_id);
-    return String(tenant?.building_id || '') === String(selectedBuilding?.id || '');
-  });
-
-  main.innerHTML = `
-    <div class="tab-content tenant-ledger-page">
-      <div class="tenant-ledger-head-row">
-        <div class="tenant-ledger-head-copy">
-          <div class="tenant-ledger-page-title">Tenants</div>
-          <div class="tenant-ledger-page-sub">Manage buildings, rooms, tenants, meter-based invoices, and charge snapshots.</div>
-        </div>
-        <div class="tenant-ledger-toolbar-actions">
-          <button class="btn btn-s btn-sm" onclick="loadTenantsPage()">Refresh</button>
-          <button class="btn btn-p btn-sm" onclick="showTenantBuildingModal()">+ Add Building</button>
-        </div>
+        : renderTenantOverviewTab(selectedBuilding, active, rows);
+  main.innerHTML=`<div class="tab-content tenant-ledger-page tn">
+    <div class="tn-line tn-head">
+      <div class="tn-grow"><h1>Tenants</h1><small>Rooms, tenants, meter invoices and WhatsApp bills</small></div>
+      <button class="trip-icon-btn" title="Refresh" onclick="loadTenantsPage()">↻</button>
+      ${buildings.length?`<select class="fi" aria-label="Building" id="tenantSelectedBuilding" onchange="setTenantSelectedBuilding(this.value)">${buildingOptions}</select>`:''}
+      <button class="btn btn-p" onclick="showTenantBuildingModal()">+ Building</button>
+    </div>
+    ${_tenantLoading?'<p>Loading tenants…</p>':!selectedBuilding?emptyBlock:`
+    <div class="tn-hero">
+      <div class="tn-line">
+        <div class="tn-line tn-grow"><span class="tn-house"><svg width="23" height="23" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none"><path d="M3 21V6l9-4 9 4v15M9 21v-5h6v5M7 8h3m4 0h3M7 12h3m4 0h3"/></svg></span>
+          <div><h2>${escHtml(selectedBuilding.name)}</h2><small>${escHtml(selectedBuilding.address||'Address not added')}</small></div>
+          <button onclick="showTenantBuildingModal(${Number(selectedBuilding.id)})">Edit</button></div>
+        <button class="tn-green" onclick="openTenantDrafts()">WhatsApp bills</button>
+        <button onclick="showTenantRoomModal()">+ Room</button>
+        <button class="tn-white" onclick="showTenantRecordModal()">＋ Tenant</button>
       </div>
-      ${_tenantLoading ? '<div class="card" style="padding:34px;text-align:center;color:var(--t3)">Loading tenants...</div>' : ''}
-      ${!_tenantLoading && !buildings.length ? emptyBlock : ''}
-      ${!_tenantLoading && buildings.length ? `
-        <div class="tenant-ledger-top-card card">
-          <div class="tenant-ledger-selector-block">
-            <label class="tenant-ledger-selector-label" for="tenantSelectedBuilding">Selected Building</label>
-            <select id="tenantSelectedBuilding" class="fi tenant-ledger-selector-input" onchange="setTenantSelectedBuilding(this.value)">
-              ${buildingOptions}
-            </select>
-          </div>
-          <div class="tenant-ledger-top-metrics">
-            <div class="tenant-ledger-top-metric">
-              <div class="tenant-ledger-top-metric-label">Buildings</div>
-              <div class="tenant-ledger-top-metric-value">${Number(overview.totals?.building_count || 0)}</div>
-            </div>
-            <div class="tenant-ledger-top-metric">
-              <div class="tenant-ledger-top-metric-label">Rooms</div>
-              <div class="tenant-ledger-top-metric-value">${Number(overview.totals?.room_count || 0)}</div>
-            </div>
-            <div class="tenant-ledger-top-metric">
-              <div class="tenant-ledger-top-metric-label">Occupied</div>
-              <div class="tenant-ledger-top-metric-value">${Number(overview.totals?.occupied_count || 0)}</div>
-            </div>
-            <div class="tenant-ledger-top-metric">
-              <div class="tenant-ledger-top-metric-label">Monthly Rent</div>
-              <div class="tenant-ledger-top-metric-value">${fmtCur(overview.totals?.monthly_rent || 0)}</div>
-            </div>
-          </div>
-        </div>
-        <div class="tenant-ledger-main">
-          <div class="tenant-ledger-hero">
-            <div class="tenant-ledger-hero-top">
-              <div>
-                <div class="tenant-ledger-hero-label">Building</div>
-                <div class="tenant-ledger-hero-title">${escHtml(selectedBuilding?.name || 'Building')}</div>
-                <div class="tenant-ledger-hero-sub">${escHtml(selectedBuilding?.address || 'Address not added')}</div>
-              </div>
-              <div class="tenant-ledger-hero-actions">
-                <button class="btn btn-s btn-sm" onclick="showTenantRoomModal()">+ Add Room</button>
-                <button class="btn btn-s btn-sm" onclick="showTenantBuildingModal(${Number(selectedBuilding?.id || 0)})">Edit</button>
-                <button class="btn btn-p btn-sm" onclick="showTenantRecordModal()">+ Add Tenant</button>
-              </div>
-            </div>
-            <div class="tenant-ledger-hero-stats">
-              <div class="tenant-ledger-hero-stat">
-                <div class="tenant-ledger-hero-stat-label">Rooms</div>
-                <div class="tenant-ledger-hero-stat-value">${selectedRooms.length}</div>
-                <div class="tenant-ledger-hero-stat-meta">registered rooms</div>
-              </div>
-              <div class="tenant-ledger-hero-stat">
-                <div class="tenant-ledger-hero-stat-label">Occupied</div>
-                <div class="tenant-ledger-hero-stat-value">${selectedOccupied.length}</div>
-                <div class="tenant-ledger-hero-stat-meta">${selectedVacant.length} vacant</div>
-              </div>
-              <div class="tenant-ledger-hero-stat">
-                <div class="tenant-ledger-hero-stat-label">Monthly Rent</div>
-                <div class="tenant-ledger-hero-stat-value">${fmtCur(selectedBuildingRent)}</div>
-                <div class="tenant-ledger-hero-stat-meta">active tenants</div>
-              </div>
-              <div class="tenant-ledger-hero-stat">
-                <div class="tenant-ledger-hero-stat-label">Invoices</div>
-                <div class="tenant-ledger-hero-stat-value">${selectedBuildingInvoices.length}</div>
-                <div class="tenant-ledger-hero-stat-meta">saved snapshots</div>
-              </div>
-            </div>
-          </div>
-          <div class="tenant-ledger-tab-row">
-            <div class="tenant-ledger-tab-label">Sections</div>
-            <div class="tenant-ledger-tab-set">${tabs}</div>
-          </div>
-          <div class="tenant-ledger-section-shell">
-            ${_tenantPageTab === 'tenants' ? `
-              <div class="tenant-ledger-section-kicker">Tenants</div>
-              <div class="tenant-ledger-section-caption">Contracts, charges, vehicles, and inventory for this building</div>
-            ` : `
-              ${_tenantPageTab === 'invoices' ? `
-                <div class="tenant-ledger-section-kicker">Invoices</div>
-                <div class="tenant-ledger-section-caption">Monthly rent snapshots for this building</div>
-              ` : _tenantPageTab === 'reports' ? `
-                <div class="tenant-ledger-section-kicker">Reports</div>
-                <div class="tenant-ledger-section-caption">Check year totals, month ranges, tenant totals, and room totals till now</div>
-              ` : ''}
-            `}
-            ${content}
-          </div>
-        </div>
-      ` : ''}
+      <div class="tn-stats">${metrics.map(([label,value,hint])=>`<div><b>${label}</b><strong>${value}</strong><small>${hint}</small></div>`).join('')}</div>
+    </div>
+    <div class="tenant-ledger-tab-set">${tabs}</div>
+    <div class="tenant-ledger-section-shell">${content}</div>`}
     </div>`;
+  if(main.querySelector('.tn-records'))filterTenantRows();
+  const rail=main.querySelector('.tenant-ledger-tab-set');
+  if(rail && rail.scrollWidth>rail.clientWidth)rail.scrollLeft=rail.querySelector('.active').offsetLeft-rail.offsetLeft;
   bindTenantsPageInteractions(main);
   if (_tenantPageTab === 'inverters' && selectedBuilding) showTenantInverterMeters(selectedBuilding.id);
 }
 
 function showTenantBuildingModal(buildingId = null) {
   const building = buildingId ? tenantFindBuilding(buildingId) : null;
-  openModal(building ? 'Edit Building' : 'Add Building', `
+  tenantDialog(building ? 'Edit Building' : 'Add Building', `
     <div class="fg">
       <label class="fl full">Building Name *<input class="fi" id="tenantBuildingName" value="${escHtml(building?.name || '')}" placeholder="e.g. Sharma Residency"></label>
       <label class="fl full">Address<textarea class="fi" id="tenantBuildingAddress" rows="3" placeholder="Full building address">${escHtml(building?.address || '')}</textarea></label>
@@ -1683,7 +1686,7 @@ function showTenantInvoiceImportModal(recordId) {
   const tenant = tenantFindRecord(recordId);
   if (!tenant) { toast('Tenant not found.', 'error'); return; }
   const room = tenantFindRoom(tenant.room_id);
-  openModal(`Import Invoices - ${escHtml(tenant.tenant_name || 'Tenant')}`, `
+  tenantDialog(`Import Invoices - ${escHtml(tenant.tenant_name || 'Tenant')}`, `
     <div style="display:grid;gap:14px">
       <div class="card" style="padding:14px;background:#f7faf8">
         <div style="font-size:16px;font-weight:800;color:var(--t1)">${escHtml(tenant.tenant_name || 'Tenant')}</div>
@@ -1829,11 +1832,11 @@ function showTenantRoomModal(roomId = null) {
   const selectedBuilding = tenantFindBuilding(_selectedTenantBuildingId);
   if (!selectedBuilding) { toast('Select a building first.', 'warning'); return; }
   const room = roomId ? tenantFindRoom(roomId) : null;
-  openModal(room ? 'Edit Room' : 'Add Room', `
+  tenantDialog(room ? 'Edit Room' : 'Add Room', `
     <div class="fg">
       <label class="fl">Room Label *<input class="fi" id="tenantRoomLabel" value="${escHtml(room?.room_label || '')}" placeholder="e.g. Room 101"></label>
       <label class="fl">Floor / Wing<input class="fi" id="tenantRoomFloor" value="${escHtml(room?.floor_label || '')}" placeholder="e.g. First Floor"></label>
-      <label class="fl">Room Type<input class="fi" id="tenantRoomType" value="${escHtml(room?.room_type || '')}" placeholder="e.g. 1BHK / PG / Studio"></label>
+      <label class="fl full">Room Type<input class="fi" id="tenantRoomType" value="${escHtml(room?.room_type || '')}" placeholder="e.g. 1BHK / PG / Studio"></label>
       <label class="fl full">Notes<textarea class="fi" id="tenantRoomNotes" rows="3">${escHtml(room?.notes || '')}</textarea></label>
     </div>
     <div class="fa">
@@ -2157,7 +2160,7 @@ function showTenantRecordDetailsModal(recordId) {
   const activeChargeProfile = tenantCurrentChargeProfile(tenant, tenantDefaultStartDate()) || tenant;
   const totalRecurringExtras = tenantNum((tenant.monthly_additional_charges || []).reduce((sum, item) => sum + tenantNum(item.amount || 0), 0));
   const totalPendingInvoiceExtras = tenantNum((tenant.next_invoice_charge_items || []).reduce((sum, item) => sum + tenantNum(item.amount || 0), 0));
-  openModal(`Tenant Details - ${escHtml(tenant.tenant_name || 'Tenant')}`, `
+  tenantDialog(`Tenant Details - ${escHtml(tenant.tenant_name || 'Tenant')}`, `
     <div style="display:grid;gap:14px">
       <div class="card" style="padding:16px">
         <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap">
@@ -2272,13 +2275,13 @@ function showTenantRecordModal(recordId = null) {
             <div class="tenant-editor-subtitle">${escHtml([record ? (tenantFindRoom(record.room_id)?.room_label || 'Room') : (rooms[0]?.room_label || 'Room'), selectedBuilding?.name || 'Building'].filter(Boolean).join(' • '))}</div>
           </div>
         </div>
-        <button class="tenant-editor-close" type="button" onclick="closeModal()">x</button>
+        <button class="tenant-editor-close" type="button" aria-label="Close" onclick="closeModal()">×</button>
       </div>
       <div class="tenant-editor-tabs">
-        <button class="tenant-editor-tab active" type="button" data-tab="details" onclick="setTenantEditorTab('details')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('details')}</span>Details</button>
-        <button class="tenant-editor-tab" type="button" data-tab="charges" onclick="setTenantEditorTab('charges')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('charges')}</span>Charges</button>
-        <button class="tenant-editor-tab" type="button" data-tab="assets" onclick="setTenantEditorTab('assets')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('assets')}</span>Vehicles & Items</button>
-        <button class="tenant-editor-tab" type="button" data-tab="documents" onclick="setTenantEditorTab('documents')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('documents')}</span>Documents</button>
+        <button class="tenant-editor-tab active" type="button" data-tab="details" onclick="setTenantEditorTab('details')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('details')}</span><span>Details<small>Name & dates</small></span></button>
+        <button class="tenant-editor-tab" type="button" data-tab="charges" onclick="setTenantEditorTab('charges')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('charges')}</span><span>Charges<small>Rent & utilities</small></span></button>
+        <button class="tenant-editor-tab" type="button" data-tab="assets" onclick="setTenantEditorTab('assets')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('assets')}</span><span>Vehicles & Items<small>Inventory</small></span></button>
+        <button class="tenant-editor-tab" type="button" data-tab="documents" onclick="setTenantEditorTab('documents')"><span class="tenant-editor-tab-icon">${tenantEditorTabIcon('documents')}</span><span>Documents<small>Proof & files</small></span></button>
       </div>
       <div class="tenant-editor-content">
         <div class="tenant-editor-panel" data-panel="details">
@@ -2301,11 +2304,12 @@ function showTenantRecordModal(recordId = null) {
               <input class="fi" id="tenantRecordContact" value="${escHtml(record?.contact_number || '')}" placeholder="98XXXXXXXX">
             </label>
             <label class="fl tenant-editor-input-suffix">
-              <span class="tenant-editor-label">Contract Period</span>
+              <span class="tenant-editor-label">Contract period (months)</span>
               <input class="fi" type="number" min="0" step="1" id="tenantRecordContractMonths" value="${escHtml(String(record?.contract_months ?? ''))}" placeholder="12">
-              <span>months</span>
+
             </label>
           </div>
+          <div id="tenantSharedRoomNotice"></div>
           ${tenantEditorSection('Dates')}
           <div class="fg">
             <label class="fl">
@@ -2330,7 +2334,6 @@ function showTenantRecordModal(recordId = null) {
             </label>
           </div>
           <div style="font-size:12px;color:var(--t3);margin-top:10px">Leave blank to let the tenant see all invoice months. Set a month to hide any older invoices in the tenant portal.</div>
-          <div id="tenantSharedRoomNotice" style="margin-top:14px"></div>
           ${tenantEditorSection('Address & Notes')}
           <div class="fg">
             <label class="fl full">
@@ -2550,7 +2553,7 @@ function showTenantInvoiceModal(recordId, options = {}) {
   const currentUnits = readingDefaults.currentUnits;
   const profile = tenantChargeProfileForMonth(tenant, invoiceMonth) || tenant;
   const tenantOptions = buildingTenants.map((item) => `<option value="${Number(item.id)}" ${String(item.id) === String(tenant.id) ? 'selected' : ''}>${escHtml(item.tenant_name || 'Tenant')}</option>`).join('');
-  openModal(`Invoice - ${escHtml(tenant.tenant_name)}`, `
+  tenantDialog(`Invoice - ${escHtml(tenant.tenant_name)}`, `
     <div class="card" style="padding:14px;margin-bottom:14px;background:#f7faf8">
       <div style="font-size:16px;font-weight:800;color:var(--t1)">${escHtml(tenant.tenant_name || 'Tenant')}</div>
       <div id="tenantInvoiceMeta" style="font-size:12px;color:var(--t3);margin-top:4px">Rent ${fmtCur(profile.rent_amount ?? tenant.rent_amount ?? 0)} • Electricity ${fmtCur(profile.electricity_unit_price ?? tenant.electricity_unit_price ?? 0)}/unit • Previous units ${previousUnits}${readingDefaults.sourceLabel ? ` • ${escHtml(readingDefaults.sourceLabel)}` : ''}</div>
@@ -2658,31 +2661,27 @@ function tenantInvoicePaymentRequestHtml(invoice) {
     </div>`;
 }
 
-function showTenantBulkInvoiceModal() {
+function showTenantBulkInvoiceModal(monthKey=tenantCurrentMonthKey()) {
   const building = tenantFindBuilding(_selectedTenantBuildingId);
   if (!building) { toast('Select a building first.', 'warning'); return; }
   const tenants = (_tenantOverview?.tenants || [])
     .filter((tenant) => String(tenant.building_id) === String(building.id) && tenant.is_active)
     .sort((a, b) => (a.room_id - b.room_id) || String(a.tenant_name || '').localeCompare(String(b.tenant_name || '')));
   if (!tenants.length) { toast('No active tenants available in this building.', 'warning'); return; }
-  const monthKey = tenantCurrentMonthKey();
   window.__tenantSplitChangeHandler = (input) => {
     const id = String(input?.id || '');
     const match = id.match(/^tenantBulk_(\d+)_/);
     if (match) updateTenantBulkInvoiceRow(Number(match[1]));
   };
   window.__modalClassName = 'modal-wide tenant-bulk-modal';
-  openModal(`Generate Monthly Bills - ${escHtml(building.name || 'Building')}`, `
-    <div class="card" style="padding:16px;margin-bottom:16px;border:1px solid #cfe0ff">
-      <div style="font-size:22px;font-weight:900;color:var(--t1)">Generate Monthly Bills</div>
-      <div class="fg" style="margin-top:14px">
+  tenantDialog(`Generate Monthly Bills - ${escHtml(building.name || 'Building')}`, `
+    <div class="fg">
         <label class="fl">Billing Month
           <input class="fi" type="month" id="tenantBulkInvoiceMonth" value="${escHtml(monthKey)}" onchange="refreshTenantBulkInvoiceModal()">
         </label>
         <label class="fl">Default Due Date
-          <input class="fi" type="date" id="tenantBulkInvoiceDueDate" value="${escHtml(tenantDefaultStartDate())}">
+          <input class="fi" type="date" id="tenantBulkInvoiceDueDate" value="${escHtml(monthKey>tenantCurrentMonthKey()?monthKey+'-01':tenantDefaultStartDate())}">
         </label>
-      </div>
     </div>
     <div class="tenant-bulk-list">
       ${tenants.map((tenant) => {
@@ -2690,7 +2689,11 @@ function showTenantBulkInvoiceModal() {
         return `
           <div class="tenant-bulk-card">
             <div class="tenant-bulk-card-top">
-              <div class="tenant-bulk-name">${escHtml(tenant.tenant_name || 'Tenant')}</div>
+              <label class="tn-bill-person">
+                <input type="checkbox" checked id="tenantBulkInclude_${Number(tenant.id)}" onchange="updateTenantBulkInvoiceTotals()">
+                ${tnAvatar(tenant.tenant_name)}
+                <span>${escHtml(tenant.tenant_name || 'Tenant')}<small>${escHtml(tenantFindRoom(tenant.room_id)?.room_label || 'Room')}</small></span>
+              </label>
               <div class="tenant-bulk-total" id="tenantBulkEstimate_${Number(tenant.id)}">${fmtCur(estimate.total)}</div>
             </div>
             <div class="tenant-bulk-grid">
@@ -2715,24 +2718,19 @@ function showTenantBulkInvoiceModal() {
               </div>
             </div>
             ${tenantSplitOptionsCard(tenantBulkSplitPrefix(tenant.id), estimate.roommateCount, tenantDefaultSplitConfig(estimate.roommateCount > 1))}
-            <div class="tenant-bulk-extra">
-              <div class="tenant-bulk-extra-head">
-                <div class="tenant-bulk-label">Extra Expenses</div>
-                <button class="btn btn-s btn-sm" onclick="addTenantBulkOtherChargeRow(${Number(tenant.id)})">+ Add Expense</button>
-              </div>
-              <div id="tenantBulkOtherWrap_${Number(tenant.id)}">${tenantBulkRowOtherChargeRows(tenant.id, [])}</div>
-            </div>
+            <details class="tenant-bulk-extra">
+              <summary>Extra expenses</summary>
+              <button class="btn btn-s btn-sm" onclick="addTenantBulkOtherChargeRow(${Number(tenant.id)})">+ Add expense</button>
+              <div oninput="updateTenantBulkInvoiceRow(${Number(tenant.id)})" id="tenantBulkOtherWrap_${Number(tenant.id)}">${tenantBulkRowOtherChargeRows(tenant.id, [])}</div>
+            </details>
           </div>`;
       }).join('')}
     </div>
-    <div class="card" style="padding:18px;margin-top:16px;border:1px solid #cfe7d6;background:#f7fbf8;text-align:center">
-      <div style="font-size:14px;font-weight:800;color:#1E6B49">Total Billed (All Tenants)</div>
-      <div id="tenantBulkInvoiceGrandTotal" style="font-size:34px;font-weight:900;color:#1E6B49;margin-top:8px">${fmtCur(tenants.reduce((sum, tenant) => sum + tenantBulkInvoiceEstimate(tenant, monthKey).total, 0))}</div>
-    </div>
-    <div class="fa" style="margin-top:16px">
-      <button class="btn btn-p" onclick="saveTenantBulkInvoices()">Generate All Bills</button>
+    <div class="fa">
       <button class="btn btn-s" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-p" onclick="saveTenantBulkInvoices()"><span id="tn-generate"></span> · <span id="tenantBulkInvoiceGrandTotal"></span></button>
     </div>`);
+  updateTenantBulkInvoiceTotals();
 }
 
 function refreshTenantBulkInvoiceModal() {
@@ -2746,7 +2744,8 @@ async function saveTenantBulkInvoices() {
   if (!building) { toast('Select a building first.', 'warning'); return; }
   const monthKey = document.getElementById('tenantBulkInvoiceMonth')?.value || '';
   const dueDate = document.getElementById('tenantBulkInvoiceDueDate')?.value || '';
-  const tenants = (_tenantOverview?.tenants || []).filter((tenant) => String(tenant.building_id) === String(building.id) && tenant.is_active);
+  const tenants = (_tenantOverview?.tenants || []).filter(tenantBulkIncluded);
+  if (!tenants.length) return;
   const rows = tenants.map((tenant) => {
     const estimate = tenantBulkInvoiceEstimate(tenant, monthKey);
     const status = document.getElementById(`tenantBulkStatus_${Number(tenant.id)}`)?.value || 'pending';
@@ -2777,7 +2776,7 @@ function showTenantInvoiceEditModal(invoiceId) {
   const tenant = tenantFindRecord(invoice.tenant_id);
   if (!tenant) { toast('Tenant not found.', 'error'); return; }
   const roommateCount = Math.max(1, Number(invoice.roommate_count_snapshot || tenantBulkRoommateCount(tenant) || 1));
-  openModal(`Edit Invoice - ${escHtml(tenantMonthLabel(invoice.invoice_month))}`, `
+  tenantDialog(`Edit Invoice - ${escHtml(tenantMonthLabel(invoice.invoice_month))}`, `
     <div class="card" style="padding:14px;margin-bottom:14px;background:#f7faf8">
       <div style="font-size:16px;font-weight:800;color:var(--t1)">${escHtml(tenant.tenant_name || 'Tenant')}</div>
       <div style="font-size:12px;color:var(--t3);margin-top:4px">${escHtml(invoice.room_label_snapshot || 'Room')} • Saved month ${escHtml(tenantMonthLabel(invoice.invoice_month))}</div>
@@ -2877,7 +2876,7 @@ function showTenantPartialStatusModal(invoiceId) {
   if (!invoice) { toast('Invoice not found.', 'error'); return; }
   const tenant = tenantFindRecord(invoice.tenant_id);
   const remaining = tenantNum((invoice.total_amount || 0) - (invoice.paid_amount || 0));
-  openModal(`Partial Payment - ${escHtml(tenant?.tenant_name || invoice.tenant_name_snapshot || 'Tenant')}`, `
+  tenantDialog(`Partial Payment - ${escHtml(tenant?.tenant_name || invoice.tenant_name_snapshot || 'Tenant')}`, `
     <div style="display:grid;gap:14px">
       <div class="card" style="padding:14px;background:#f7faf8">
         <div style="font-size:15px;font-weight:800;color:var(--t1)">${escHtml(invoice.tenant_name_snapshot || tenant?.tenant_name || 'Tenant')}</div>
@@ -2939,7 +2938,7 @@ function showTenantInvoiceViewModal(invoiceId) {
   const otherChargesHtml = (invoice.other_charge_items || []).length
     ? `<div style="display:grid;gap:6px">${invoice.other_charge_items.map((item) => `<div style="display:flex;align-items:baseline;gap:8px;min-width:0"><span style="min-width:0;overflow-wrap:anywhere">${escHtml(item.detail || 'Other charge')}</span><strong style="flex-shrink:0;white-space:nowrap">${fmtCur(item.amount || 0)}</strong></div>`).join('')}</div>`
     : fmtCur(invoice.other_charges_snapshot || 0);
-  openModal(`Invoice - ${escHtml(tenantMonthLabel(invoice.invoice_month))}`, `
+  tenantDialog(`Invoice - ${escHtml(tenantMonthLabel(invoice.invoice_month))}`, `
     <div style="display:grid;gap:12px">
       <div class="card" style="padding:16px;background:#f7faf8">
         <div style="font-size:20px;font-weight:900;color:var(--t1)">${escHtml(invoice.tenant_name_snapshot || 'Tenant')}</div>
@@ -2989,7 +2988,7 @@ async function showTenantInvoiceShareModal(invoiceId) {
           </div>`;
       }).join('')
     : '<div style="font-size:12px;color:var(--t3);padding:4px 0">No share links created yet.</div>';
-  openModal(`Share Invoice - ${escHtml(tenantMonthLabel(invoice.invoice_month))}`, `
+  tenantDialog(`Share Invoice - ${escHtml(tenantMonthLabel(invoice.invoice_month))}`, `
     <div style="display:grid;gap:14px">
       <div class="card" style="padding:14px;background:#f7faf8">
         <div style="font-size:15px;font-weight:800;color:var(--t1)">${escHtml(invoice.tenant_name_snapshot || 'Tenant')}</div>
@@ -3031,7 +3030,7 @@ function showTenantInvoiceSummaryModal(month = tenantCurrentMonthKey()) {
   const building = tenantFindBuilding(_selectedTenantBuildingId);
   if (!building) return;
   const summary = tenantInvoiceSummary.build(getTenantBuildingInvoices(building), month);
-  openModal('Monthly Invoice Summary', `
+  tenantDialog('Monthly Invoice Summary', `
     <label class="fl">Month<input class="fi" type="month" id="tenantSummaryMonth" value="${escHtml(month)}" onchange="showTenantInvoiceSummaryModal(this.value)"></label>
     <p style="font-size:12px;color:var(--t3)">${escHtml(building.name)} · Saved invoices for this month, including tenants now inactive.</p>
     ${summary.tenants.length ? `
@@ -3049,9 +3048,9 @@ function showTenantInvoiceSummaryModal(month = tenantCurrentMonthKey()) {
     <div class="fa"><button class="btn btn-s" onclick="closeModal()">Close</button></div>`);
 }
 
-async function copyTenantInvoiceSummary(part) {
+async function copyTenantInvoiceSummary(part,selectedMonth) {
   const building = tenantFindBuilding(_selectedTenantBuildingId);
-  const month = document.getElementById('tenantSummaryMonth')?.value;
+  const month = selectedMonth || document.getElementById('tenantSummaryMonth')?.value;
   if (!building || !month) return;
   const summary = tenantInvoiceSummary.build(getTenantBuildingInvoices(building), month);
   const text = part === 'all' ? summary.text : part === 'totals' ? summary.totalsText : summary.tenants[Number(part)]?.text;
@@ -3076,7 +3075,7 @@ async function showTenantMonthInvoiceExportModal(buildingId = _selectedTenantBui
   const response = await api(`/api/tenants/buildings/${Number(building.id)}/invoice-month-share-links?month=${encodeURIComponent(selectedMonth)}`);
   if (!response?.success) { toast(response?.error || 'Could not load month share links.', 'error'); return; }
   const totalAmount = tenantNum(monthInvoices.reduce((sum, invoice) => sum + tenantNum(invoice.total_amount || 0), 0));
-  openModal(`Month PDF / Share - ${escHtml(building.name || 'Building')}`, `
+  tenantDialog(`Month PDF / Share - ${escHtml(building.name || 'Building')}`, `
     <div style="display:grid;gap:14px">
       <div class="card" style="padding:14px;background:#f7faf8">
         <div style="font-size:15px;font-weight:800;color:var(--t1)">${escHtml(building.name || 'Building')}</div>
@@ -3248,7 +3247,7 @@ function showTenantMeterReplacementModal(tenantId) {
     const [year, index] = latest.split('-').map(Number);
     month = `${index === 12 ? year + 1 : year}-${String(index === 12 ? 1 : index + 1).padStart(2, '0')}`;
   }
-  openModal('Replace Electricity Meter', `
+  tenantDialog('Replace Electricity Meter', `
     <p>Set the new meter for ${escHtml(room?.room_label || 'this room')}. This applies to all tenants sharing this room. Existing invoices stay unchanged.</p>
     <label class="fl">First billing month<input id="tenantMeterMonth" class="fi" type="month" value="${month}"></label>
     <label class="fl">New meter starting reading<input id="tenantMeterStart" class="fi" type="number" min="0" max="100000000" step="1" value="0"></label>
@@ -3278,6 +3277,8 @@ async function showTenantInverterMeters(buildingId) {
     if (!result?.success) throw new Error(result?.error || 'Could not load inverter meters');
     if (!panel.isConnected) return;
     const meters = result.meters || [];
+    const badge=document.querySelector('[data-tenant-tab="inverters"] span');
+    if(badge)badge.textContent=meters.length;
     const month = tenantDefaultStartDate().slice(0, 7);
     const monthLabel = tenantMonthLabel(month);
     const units = Math.round(meters.reduce((sum, meter) => sum + Number(meter.monthly_units?.[month] || 0), 0) * 100) / 100;
@@ -3314,7 +3315,7 @@ function showTenantInverterAddModal(buildingId) {
   if (!building) return;
   const rooms = building.rooms || [];
   const tenants = (_tenantOverview?.tenants || []).filter(item => Number(item.building_id) === Number(buildingId));
-  openModal('Add inverter meter', `<div class="inverter-add-form"><p>Rooms that share a meter use one common reading history.</p>
+  tenantDialog('Add inverter meter', `<div class="inverter-add-form"><p>Rooms that share a meter use one common reading history.</p>
     <div class="inverter-add-grid">
       <label class="fl">Meter name / number<input class="fi" id="inverterName" maxlength="100" placeholder="e.g. Ground floor inverter"></label>
       <label class="fl">Used by<select class="fi" id="inverterScope" onchange="document.getElementById('inverterRooms').hidden=this.value!=='shared';document.getElementById('inverterTenantField').hidden=this.value!=='tenant'"><option value="shared">Shared by room(s)</option><option value="tenant">One tenant</option></select></label>
