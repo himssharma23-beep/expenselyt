@@ -1628,7 +1628,7 @@ function renderTenantsPage() {
           <div><h2>${escHtml(selectedBuilding.name)}</h2><small>${escHtml(selectedBuilding.address||'Address not added')}</small></div>
           <button onclick="showTenantBuildingModal(${Number(selectedBuilding.id)})">Edit</button></div>
         <button class="tn-green" onclick="openTenantDrafts()">WhatsApp bills</button>
-        <button hidden data-wa-inbox="tenant" data-wa-id="${Number(selectedBuilding.id)}" data-name="${escHtml(selectedBuilding.name||'')}" onclick="openWhatsAppInbox('tenant',${Number(selectedBuilding.id)},this.dataset.name)">Replies<b class="wai-badge" hidden></b></button>
+        <button hidden data-wa-inbox="tenant" data-wa-id="${Number(selectedBuilding.id)}" data-name="${escHtml(selectedBuilding.name||'')}" onclick="openWhatsAppInbox('tenant',${Number(selectedBuilding.id)},this.dataset.name)" title="WhatsApp messages">Messages<b class="wai-badge" hidden></b></button>
         <button onclick="showTenantRoomModal()">+ Room</button>
         <button class="tn-white" onclick="showTenantRecordModal()">＋ Tenant</button>
       </div>

@@ -1967,7 +1967,7 @@ function ensureTenantsScript() {
       return;
     }
     const script = document.createElement('script');
-    script.src = '/js/tenants.js?v=20261230ticks';
+    script.src = '/js/tenants.js?v=20261230all';
     script.async = false;
     script.dataset.appScript = 'tenants';
     script.onload = () => resolve();
@@ -20336,7 +20336,7 @@ function renderSocietiesPage() {
             <div class="sc-toggle"><button aria-pressed="${!isAllTime}" onclick="setSocietyRange('month')">Month</button><button aria-pressed="${isAllTime}" onclick="setSocietyRange('all')">All time</button></div>
             <input type="month" aria-label="Contribution month" value="${escHtml(_societyMonth)}" onchange="changeSocietyMonth(this.value)" ${isAllTime ? 'disabled' : ''} min="${escHtml(selected.society.start_month || '')}">
             <button aria-label="Bank details" title="Bank details" onclick="${bankDetails ? 'const panel=document.querySelector(\'.sc-bank details\');panel.open=!panel.open' : `showSocietyModal(${Number(selected.society.id)})`}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 9h20L12 3 2 9ZM5 11v8m7-8v8m7-8v8M2 21h20"/></svg><span>Bank details</span></button>
-            <button hidden data-wa-inbox="society" data-wa-id="${Number(selected.society.id)}" title="WhatsApp replies" aria-label="WhatsApp replies" onclick="openWhatsAppInbox('society',${Number(selected.society.id)},this.dataset.name)" data-name="${escHtml(selected.society.name || '')}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 21l1.3-4.7A9.5 9.5 0 1 1 8 20z"/></svg><span>Replies</span><b class="wai-badge" hidden></b></button>
+            <button hidden data-wa-inbox="society" data-wa-id="${Number(selected.society.id)}" title="WhatsApp messages" aria-label="WhatsApp messages" onclick="openWhatsAppInbox('society',${Number(selected.society.id)},this.dataset.name)" data-name="${escHtml(selected.society.name || '')}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 21l1.3-4.7A9.5 9.5 0 1 1 8 20z"/></svg><span>Messages</span><b class="wai-badge" hidden></b></button>
             <details class="sc-tools"><summary aria-label="Tools" title="Tools"><span>Tools ▾</span><b aria-hidden="true">⋯</b></summary><div>${tools}</div></details>
             <button class="sc-add" title="Add society" aria-label="Add society" onclick="showSocietyModal()"><b aria-hidden="true">+</b><span>Add society</span></button>
           </div>

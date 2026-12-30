@@ -60,12 +60,13 @@ async function setup() {
       amount numeric(12,2), status text, wamid text UNIQUE, error_code text,
       created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
     INSERT INTO societies VALUES (12, 1, 'Raman Enclave'), (13, 2, 'Other Society');
-    INSERT INTO society_members VALUES (41, 12, 'Pooja Sharma', '15'), (51, 13, 'Someone Else', '2');
+    INSERT INTO society_members VALUES (41, 12, 'Pooja Sharma', '15'), (42, 12, 'Quiet Member', '16'), (51, 13, 'Someone Else', '2');
     INSERT INTO tenant_buildings VALUES (5, 1, 'Green Residency');
     INSERT INTO tenant_rooms VALUES (1, 5, '101');
     INSERT INTO tenant_records VALUES (71, 5, 1, 'Ravi Kumar');
     INSERT INTO society_wa_delivery (society_id, member_id, month_key, kind, phone, amount, status, wamid, created_at)
       VALUES (12, 41, '2026-12', 'reminder', '919000000001', 1000, 'read', 'wamid.soc1', now() - interval '2 hours'),
+             (12, 42, '2026-12', 'reminder', '919000000003', 1000, 'delivered', 'wamid.soc2', now() - interval '3 hours'),
              (13, 51, '2026-11', 'reminder', '919000000009', 500, 'read', 'wamid.old', now() - interval '40 days');
     INSERT INTO tenant_wa_delivery (building_id, tenant_id, invoice_id, month_key, kind, phone, amount, status, wamid, created_at)
       VALUES (5, 71, 9, '2026-12', 'invoice', '919000000011', 8500, 'delivered', 'wamid.ten1', now() - interval '1 hour'),
@@ -121,7 +122,9 @@ test('webhook stores replies, links them to the right owner and lists them as th
 
   const society = await inbox.inbox('society', 1, 12);
   assert.equal(society.unread, 1);
-  assert.equal(society.threads.length, 1);
+  // Everyone messaged is listed: the member with a new reply first, then members who did not reply.
+  assert.deepEqual(society.threads.map((t) => [t.name, t.last_status, t.phone, t.messages.length]),
+    [['Pooja Sharma', 'read', '919000000001', 2], ['Quiet Member', 'delivered', '919000000003', 1]]);
   const [thread] = society.threads;
   assert.equal(thread.last_status, 'read');
   assert.equal(thread.name, 'Pooja Sharma');
@@ -138,7 +141,9 @@ test('webhook stores replies, links them to the right owner and lists them as th
   // Other owners cannot see it; ids must be owned.
   await assert.rejects(inbox.inbox('society', 2, 12), /Society not found/);
   await assert.rejects(inbox.inbox('tenant', 2, 5), /Building not found/);
-  assert.equal((await inbox.inbox('society', 2, 13)).threads.length, 0);
+  // The other society only sees its own member, who never replied (the reply 40 days later did not match).
+  assert.deepEqual((await inbox.inbox('society', 2, 13)).threads.map((t) => [t.name, t.messages.map((m) => m.dir).join()]),
+    [['Someone Else', 'out']]);
 
   // Reading clears the count for that society only.
   const read = await inbox.inbox('society', 1, 12, { action: { type: 'read' } });

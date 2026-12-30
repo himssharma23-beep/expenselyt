@@ -3,6 +3,7 @@
 // Stores replies that people send to the WhatsApp Cloud API number and shows them to the
 // society or building owner, or the Live Split user, who messaged them.
 //
+// Everyone messaged in the last 90 days is listed, with the delivery status of the latest message.
 // A reply belongs to the business message it answers: the one quoted in it (context.id), or
 // else the latest template we sent to that phone in the last 30 days. Replies that match
 // nothing are stored without an owner and are not shown anywhere.
@@ -103,7 +104,7 @@ const PORTALS = {
   society: {
     owned: 'SELECT id FROM societies WHERE id=$1 AND user_id=$2',
     notFound: 'Society not found.',
-    deliveries: `SELECT d.member_id party_id, d.kind, d.month_key, d.amount, NULL::text currency, d.status, d.created_at, d.updated_at
+    deliveries: `SELECT d.member_id party_id, d.phone, d.kind, d.month_key, d.amount, NULL::text currency, d.status, d.created_at, d.updated_at
       FROM society_wa_delivery d WHERE d.society_id=$1 AND d.wamid IS NOT NULL
         AND d.created_at > now() - ($2 || ' days')::interval`,
     parties: `SELECT id, member_name AS name, unit_label AS label FROM society_members WHERE society_id=$1 AND id = ANY($2::bigint[])`,
@@ -114,7 +115,7 @@ const PORTALS = {
   tenant: {
     owned: 'SELECT id FROM tenant_buildings WHERE id=$1 AND user_id=$2',
     notFound: 'Building not found.',
-    deliveries: `SELECT d.tenant_id party_id, d.kind, d.month_key, d.amount, NULL::text currency, d.status, d.created_at, d.updated_at
+    deliveries: `SELECT d.tenant_id party_id, d.phone, d.kind, d.month_key, d.amount, NULL::text currency, d.status, d.created_at, d.updated_at
       FROM tenant_wa_delivery d WHERE d.building_id=$1 AND d.wamid IS NOT NULL
         AND d.created_at > now() - ($2 || ' days')::interval`,
     parties: `SELECT t.id, t.tenant_name AS name, r.room_label AS label FROM tenant_records t
@@ -123,12 +124,12 @@ const PORTALS = {
     enabled: (scope) => idListed('WHATSAPP_BUILDING_IDS', scope),
     labels: { invoice: 'Invoice PDF', receipt: 'Payment receipt', reminder: 'Balance reminder' },
   },
-  // Live Split: the scope is the signed-in user. Friends who were messaged show up even without a reply.
+  // Live Split: the scope is the signed-in user.
   // A linked friend's own number is never shown, so only a number the user saved is returned.
   live_split: {
     owned: 'SELECT 1 WHERE $1::bigint = $2::bigint',
     notFound: 'Not found.',
-    deliveries: `SELECT d.live_split_friend_id party_id, d.kind, NULL::text month_key, d.amount, d.currency, d.status, d.created_at, d.updated_at
+    deliveries: `SELECT d.live_split_friend_id party_id, NULL::text phone, d.kind, NULL::text month_key, d.amount, d.currency, d.status, d.created_at, d.updated_at
       FROM live_split_wa_delivery d WHERE d.user_id=$1 AND d.wamid IS NOT NULL AND d.live_split_friend_id IS NOT NULL
         AND d.created_at > now() - ($2 || ' days')::interval`,
     parties: `SELECT f.id, COALESCE(NULLIF(u.display_name, ''), f.name) AS name, '' AS label, c.phone AS reply_phone
@@ -137,7 +138,6 @@ const PORTALS = {
       LEFT JOIN live_split_wa_contacts c ON c.live_split_friend_id = f.id AND c.user_id = f.user_id
       WHERE f.user_id=$1 AND f.id = ANY($2::bigint[])`,
     table: 'live_split_wa_delivery',
-    allThreads: true,
     hidePhones: true,
     enabled: () => process.env.WHATSAPP_LIVE_SPLIT === 'true',
     labels: { reminder: 'Balance reminder', owe: 'I owe you message' },
@@ -177,7 +177,7 @@ async function inbox(portal, userId, scopeId, { action = null, countOnly = false
     ORDER BY sent_at DESC LIMIT 300`, [portal, scope, String(SHOW_DAYS)]);
   const outgoing = (await tableExists(config.table))
     ? (await query(config.deliveries, [scope, String(SHOW_DAYS)])).rows : [];
-  const partyIds = [...new Set([...incoming, ...(config.allThreads ? outgoing : [])]
+  const partyIds = [...new Set([...incoming, ...outgoing]
     .map((m) => m.party_id).filter(Boolean).map(String))];
   const parties = partyIds.length
     ? new Map((await query(config.parties, [scope, partyIds])).rows.map((p) => [String(p.id), p])) : new Map();
@@ -204,18 +204,13 @@ async function inbox(portal, userId, scopeId, { action = null, countOnly = false
     if (!m.read_at) thread.unread += 1;
     thread.messages.push({ id: Number(m.id), dir: 'in', type: m.msg_type, text: m.body, at: m.sent_at, unread: !m.read_at });
   }
-  if (config.allThreads) {
-    for (const d of outgoing) {
-      const thread = threadFor(d.party_id, '', '', d.created_at);
-      if (new Date(d.created_at) > new Date(thread.last_at)) thread.last_at = d.created_at;
-    }
+  for (const d of outgoing) {
+    const thread = threadFor(d.party_id, d.phone || '', '', d.created_at);
+    if (new Date(d.created_at) > new Date(thread.last_at)) thread.last_at = d.created_at;
   }
   for (const thread of threads.values()) {
-    const replies = thread.messages.filter((m) => m.dir === 'in');
-    const oldest = replies[replies.length - 1]?.at;
     for (const d of outgoing) {
       if (String(d.party_id) !== String(thread.party_id)) continue;
-      if (!config.allThreads && oldest && new Date(d.created_at) < new Date(new Date(oldest).getTime() - MATCH_DAYS * 86400000)) continue;
       thread.messages.push({
         dir: 'out', type: d.kind, text: config.labels[d.kind] || d.kind,
         month: d.month_key, amount: Number(d.amount), currency: d.currency || null,

@@ -1,4 +1,4 @@
-// WhatsApp replies inbox and delivery status (ticks) for the society, tenant and Live Split pages.
+// WhatsApp messages and replies inbox, and delivery status (ticks), for the society, tenant and Live Split pages.
 // Buttons marked data-wa-inbox="society|tenant|live_split" data-wa-id="<id>" stay hidden until the server
 // says WhatsApp Cloud is on for that society/building/user or it already has replies.
 
@@ -74,7 +74,7 @@ function waInboxSetBadge(button, unread) {
     badge.textContent = unread > 99 ? '99+' : String(unread || '');
     badge.hidden = !unread;
   }
-  button.setAttribute('aria-label', 'WhatsApp replies' + (unread ? ', ' + unread + ' unread' : ''));
+  button.setAttribute('aria-label', (button.dataset.waInbox === 'live_split' ? 'WhatsApp log' : 'WhatsApp messages') + (unread ? ', ' + unread + ' unread repl' + (unread === 1 ? 'y' : 'ies') : ''));
 }
 
 // Pages re-render often (filters, search), so counts are reused for 20 seconds.
@@ -109,8 +109,8 @@ function waInboxOutText(message, portal) {
 }
 
 const WA_INBOX_COPY = {
-  society: { title: 'WhatsApp replies', party: 'member', label: 'Unit', empty: 'When a member answers a WhatsApp reminder or receipt, their message shows up here.' },
-  tenant: { title: 'WhatsApp replies', party: 'tenant', label: 'Room', empty: 'When a tenant answers a WhatsApp bill, reminder or receipt, their message shows up here.' },
+  society: { title: 'WhatsApp messages', party: 'member', label: 'Unit', empty: "Reminders and receipts sent to members on WhatsApp, whether they were read, and members' replies show up here." },
+  tenant: { title: 'WhatsApp messages', party: 'tenant', label: 'Room', empty: "Bills, reminders and receipts sent to tenants on WhatsApp, whether they were read, and tenants' replies show up here." },
   live_split: { title: 'WhatsApp log', party: 'friend', label: '', empty: 'WhatsApp messages you send to friends, whether they read them, and their replies show up here.' },
 };
 
@@ -127,14 +127,14 @@ async function openWhatsAppInbox(portal, id, placeName) {
   let data;
   try {
     data = await api(path(id));
-    if (!data?.success) throw new Error(data?.error || 'Unable to load WhatsApp replies.');
+    if (!data?.success) throw new Error(data?.error || 'Unable to load WhatsApp messages.');
   } catch (error) {
-    root.innerHTML = `<div class="wai-status" role="alert">${escHtml(error.message || 'Unable to load WhatsApp replies.')}</div>`;
+    root.innerHTML = `<div class="wai-status" role="alert">${escHtml(error.message || 'Unable to load WhatsApp messages.')}</div>`;
     return;
   }
   const threads = data.threads || [];
   if (!threads.length) {
-    root.innerHTML = `<div class="wai-empty"><b>${portal === 'live_split' ? 'No messages yet' : 'No replies yet'}</b><span>${copy.empty} The last ${Number(data.days) || 90} days are kept.</span></div>`;
+    root.innerHTML = `<div class="wai-empty"><b>No messages yet</b><span>${copy.empty} The last ${Number(data.days) || 90} days are kept.</span></div>`;
     return;
   }
 
