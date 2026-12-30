@@ -156,14 +156,13 @@ async function friendState(userId, friendId) {
 }
 
 // Balances are per currency, matching the currency the sender is viewing in Live Split.
+// They use the same calculation as the Live Split page (public/js/live-split-balances.js), so the amount sent
+// is always the amount shown on the friend's row.
 async function balanceFor(userId, friend, requestedCurrency) {
-  const { getLiveSplitBalanceSummaryForUser } = require('./live-split-summary');
-  const { user, rows, currency: scoped } = await getLiveSplitBalanceSummaryForUser(userId,
-    { currency: String(requestedCurrency || '') });
-  // The summary merges a linked friend into one row keyed by their account.
-  const row = (friend.linkedId && rows.find(r => Number(r.linked_user_id) === friend.linkedId))
-    || rows.find(r => Number(r.friend_id) === Number(friend.id));
-  const amount = Math.round(Number(row?.amount || 0) * 100) / 100;
+  const { getLiveSplitFriendBalance } = require('./live-split-summary');
+  const { user, amount: raw, currency: scoped } = await getLiveSplitFriendBalance(userId,
+    { id: friend.id, linked_user_id: friend.linkedId }, requestedCurrency);
+  const amount = Math.round(Number(raw || 0) * 100) / 100;
   const currency = String(scoped || user?.currency_code || 'INR').toUpperCase();
   return { amount, currency, label: amountLabel(Math.abs(amount), currency, user?.locale_code),
     senderName: String(user?.display_name || user?.username || 'Your friend').trim() };

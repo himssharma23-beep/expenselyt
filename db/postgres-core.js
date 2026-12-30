@@ -4571,25 +4571,13 @@ async function getDashboardData(userId, year) {
     )
   ]);
 
-  let liveSplitFriends = [];
-  let liveSplitGroups = [];
-  let liveSplitSharedGroups = [];
+  // The same balances as the Live Split page (public/js/live-split-balances.js), every currency converted to the user's.
+  let liveSplitSummary = { rows: [], totals: { oweToMe: 0, iOwe: 0, owedCount: 0, oweCount: 0 } };
   try {
-    [liveSplitFriends, liveSplitGroups, liveSplitSharedGroups] = await Promise.all([
-      getLiveSplitFriends(userId),
-      getLiveSplitGroups(userId),
-      getReceivedLiveSplitShares(userId),
-    ]);
+    liveSplitSummary = await require('../utils/live-split-summary').getLiveSplitBalanceSummaryForUser(userId);
   } catch (err) {
     console.error('[dashboard] live split summary fallback:', err?.message || err);
   }
-
-  const liveSplitSummary = computeLiveSplitDashboardSummary(
-    userId,
-    Array.isArray(liveSplitFriends) ? liveSplitFriends : [],
-    Array.isArray(liveSplitGroups) ? liveSplitGroups : [],
-    Array.isArray(liveSplitSharedGroups) ? liveSplitSharedGroups : []
-  );
   const totalOwed = liveSplitSummary.totals.oweToMe;
   const totalOwe = liveSplitSummary.totals.iOwe;
   const years = yearsR.rows.map((row) => row.year);

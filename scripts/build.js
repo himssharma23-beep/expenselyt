@@ -18,6 +18,7 @@ const filesToCheck = [
   'db/postgres-tenants.js',
   'db/live-split-currency.js',
   'public/js/live-split-currency.js',
+  'public/js/live-split-balances.js',
   'public/js/live-split.js',
   'utils/society-mobile-pdf.js',
   'utils/society-bank-details.js',

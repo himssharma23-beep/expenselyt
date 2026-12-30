@@ -11,7 +11,7 @@ test('Live Split friends, trips and dialogs fit responsive widths',async t=>{
  await page.setContent('<div id="main"></div><div id="modalOverlay" style="display:none"><div id="modalContent"></div></div>');
  for(const name of ['app','payment-manager-workbooks','live-split'])await page.addStyleTag({path:path.resolve(__dirname,'../public/css/'+name+'.css')});
  await page.addStyleTag({content:'*{animation:none!important;transition:none!important}'});
- for(const name of ['utils','live-split-currency','live-split-bulk-edit','live-split','payment-manager-workbook-model','payment-manager-workbooks'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
+ for(const name of ['utils','live-split-currency','live-split-balances','live-split-bulk-edit','live-split','payment-manager-workbook-model','payment-manager-workbooks'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
  await page.evaluate(async()=>{
   window._currentUser={id:1,display_name:'Test',currency_code:'INR'};
   window._liveSplitAccess={nudge:{enabled:true,can_use:true}};

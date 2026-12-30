@@ -38,11 +38,12 @@ test('plan limits, consent sources, balance checks, cooldown, webhooks and STOP'
     delete require.cache[require.resolve(mod)];
   const balances = {}, usd = {};
   require.cache[require.resolve('../utils/live-split-summary')] = {id:'stub', loaded:true, exports:{
-    getLiveSplitBalanceSummaryForUser: async (uid, opts) => {
-      const currency = opts?.currency === 'USD' ? 'USD' : 'INR';
-      return {user:{id:uid, display_name:'Himanshu', currency_code:'INR', locale_code:'en-IN'}, currency,
-        rows:Object.entries(currency === 'USD' ? usd : balances).map(([key, amount]) => key.startsWith('u')
-          ? {linked_user_id:Number(key.slice(1)), amount} : {friend_id:Number(key), amount})};
+    getLiveSplitFriendBalance: async (uid, friend, requested) => {
+      const currency = requested === 'USD' ? 'USD' : 'INR';
+      const map = currency === 'USD' ? usd : balances;
+      const linked = Number(friend.linked_user_id || 0);
+      const amount = (linked > 0 && map['u' + linked] !== undefined) ? map['u' + linked] : map[String(friend.id)] || 0;
+      return {user:{id:uid, display_name:'Himanshu', currency_code:'INR', locale_code:'en-IN'}, currency, amount};
     }}};
   t.after(async () => {
     db.query = oldQuery; db.withTransaction = oldTransaction; global.fetch = oldFetch;

@@ -631,7 +631,7 @@ async function sendLiveSplitMonthlySummaryEmail({ to, name, month, oweToMe = 0, 
   const rows = (topRows || []).filter((row) => Math.abs(Number(row?.amount || 0)) > 0.004).slice(0, 5).map((row) => {
     const amount = Number(Math.abs(Number(row?.amount || 0)).toFixed(2));
     const status = Number(row?.amount || 0) > 0 ? 'owes you' : Number(row?.amount || 0) < 0 ? 'you owe' : 'settled';
-    return `<li style="margin:0 0 6px;color:#334155;">${escapeHtml(String(row?.name || 'Friend'))} - ${escapeHtml(status)} ${escapeHtml(formatCurrency(amount, currencyCode, localeCode))}</li>`;
+    return `<li style="margin:0 0 6px;color:#334155;">${escapeHtml(String(row?.name || 'Friend'))} - ${escapeHtml(status)} ${escapeHtml(formatCurrency(amount, row?.currency_code || currencyCode, localeCode))}</li>`;
   }).join('');
   return sendMail({
     to,

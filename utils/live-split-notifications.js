@@ -177,7 +177,7 @@ async function notifyMonthlyLiveSplitSummary(user, month) {
     ? topRows.map((row) => {
       const amount = Math.abs(r2(row.amount));
       const label = row.amount > 0 ? 'owes you' : row.amount < 0 ? 'you owe' : 'settled';
-      return `${row.name} ${label} ${formatCurrency(amount, user.currency_code, user.locale_code)}`;
+      return `${row.name} ${label} ${formatCurrency(amount, row.currency_code || user.currency_code, user.locale_code)}`;
     }).join(' · ')
     : '';
   await createAndSendUserNotification(user, {

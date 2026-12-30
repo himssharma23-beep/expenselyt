@@ -99,12 +99,17 @@ test('dashboard and financial lookups return the saved expense date as text', as
     pgOpsDb: { getBankAccounts: async () => [] },
     getLiveSplitFriends: async () => [], getLiveSplitGroups: async () => [], getReceivedLiveSplitShares: async () => [],
     computeLiveSplitDashboardSummary: () => ({ totals: { oweToMe: 0, iOwe: 0 }, rows: [] }),
+    require: (name) => {
+      assert.equal(name, '../utils/live-split-summary');
+      return { getLiveSplitBalanceSummaryForUser: async () => ({ totals: { oweToMe: 12, iOwe: 3, owedCount: 1, oweCount: 1 }, rows: [] }) };
+    },
   });
   vm.runInContext(source.slice(source.indexOf('async function getDashboardData('), source.indexOf('async function getPublicSiteStats(')), context);
   const finance = fs.readFileSync('db/postgres-finance.js', 'utf8');
   vm.runInContext(finance.slice(finance.indexOf('async function getUserFinancialSummary('), finance.indexOf('module.exports =')), context);
 
   const dashboard = await context.getDashboardData(1, 2026);
+  assert.deepEqual([dashboard.totalOwed, dashboard.totalOwe, dashboard.owedCount, dashboard.oweCount], [12, 3, 1, 1]);
   const summary = await context.getUserFinancialSummary(1);
   const detail = await context.getExpensesForDate(1, date);
   for (const row of [dashboard.recentExpenses[0], summary.recent_expenses[0], detail.expenses[0]]) {

@@ -14,7 +14,7 @@ test('Live Split WhatsApp Cloud messages: consent, number, send, limits and I ow
   await page.setContent('<div id="main"></div><div id="modalOverlay" style="display:none"><div id="modalContent"></div></div>');
   for(const name of ['app','society-forms','live-split'])await page.addStyleTag({path:path.resolve(__dirname,'../public/css/'+name+'.css')});
   await page.addStyleTag({content:'*{animation:none!important;transition:none!important}'});
-  for(const name of ['utils','whatsapp-inbox','live-split-currency','live-split-bulk-edit','live-split'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
+  for(const name of ['utils','whatsapp-inbox','live-split-currency','live-split-balances','live-split-bulk-edit','live-split'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
   await page.evaluate(async()=>{
     window._currentUser={id:1,display_name:'Test',currency_code:'INR'};
     window._liveSplitAccess={nudge:{enabled:false}};

@@ -32,6 +32,7 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
   await page.addScriptTag({content:app.slice(profileStart,profileEnd)});
   await page.evaluate(()=>refreshCurrentUser());
   assert.equal(await page.evaluate(()=>window._currentUser.currency_code),'CAD');
+  await page.addScriptTag({path:path.join(__dirname,'../public/js/live-split-balances.js')});
   const source=fs.readFileSync(path.join(__dirname,'../public/js/live-split.js'),'utf8');const end=source.indexOf('  bindAvatarPreviewClicks();',source.indexOf('  window.loadLiveSplit'));
   await page.addScriptTag({content:source.slice(0,end)+'})();'});
   await page.evaluate(()=>loadLiveSplit());

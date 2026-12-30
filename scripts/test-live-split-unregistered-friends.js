@@ -32,9 +32,8 @@ test('web main list includes an unregistered friend with no expenses', () => {
 });
 
 test('web summary includes both registered and unregistered friends, excluding self', () => {
-  const ctx = context();
-  vm.runInContext(helpers + web.slice(web.indexOf('  function computeLiveSplitRows('), web.indexOf('  function buildVisibleLiveSplitRows(')), ctx);
-  const result = ctx.computeLiveSplitRows(friends, [], []);
+  const { computeRows } = require('../public/js/live-split-balances');
+  const result = computeRows(friends, [], [], { me: { id: 10 }, friends });
   assert.deepEqual(Array.from(result.rows, (row) => row.friend_id).sort(), [1, 2]);
 });
 
