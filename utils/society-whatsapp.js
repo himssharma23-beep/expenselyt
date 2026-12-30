@@ -213,9 +213,16 @@ async function webhook(req,res) {
   const sender = process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!secret || !sender) return res.sendStatus(503);
   const signature = req.get('x-hub-signature-256') || '';
-  if (!Buffer.isBuffer(req.body) || !/^sha256=[0-9a-f]{64}$/.test(signature)) return res.sendStatus(403);
+  // These logs say why Meta's calls fail, without printing any secret or message content.
+  if (!Buffer.isBuffer(req.body) || !/^sha256=[0-9a-f]{64}$/.test(signature)) {
+    console.warn('[whatsapp-webhook] rejected: no valid X-Hub-Signature-256 header');
+    return res.sendStatus(403);
+  }
   const digest = createHmac('sha256',secret).update(req.body).digest();
-  if (!timingSafeEqual(digest,Buffer.from(signature.slice(7),'hex'))) return res.sendStatus(403);
+  if (!timingSafeEqual(digest,Buffer.from(signature.slice(7),'hex'))) {
+    console.warn('[whatsapp-webhook] rejected: signature does not match WHATSAPP_APP_SECRET (copy it from Meta App settings > Basic)');
+    return res.sendStatus(403);
+  }
   let payload;
   try { payload = JSON.parse(req.body.toString()); } catch { return res.sendStatus(400); }
   if (payload?.object!=='whatsapp_business_account' || !Array.isArray(payload.entry)) return res.sendStatus(400);
@@ -224,6 +231,8 @@ async function webhook(req,res) {
       to_regclass('live_split_wa_delivery') AS live_split`, []);
     for (const entry of payload.entry) for (const change of entry.changes || []) {
       const v = change.value;
+      if (change.field==='messages') console.log('[whatsapp-webhook] received', (v?.messages||[]).length, 'message(s),',
+        (v?.statuses||[]).length, 'status update(s)', v?.metadata?.phone_number_id===sender ? '' : '- for another phone number ID, ignored');
       if (change.field!=='messages' || v?.metadata?.phone_number_id!==sender) continue;
       // Keep every reply for the owner's inbox. A storage failure must not block opt-outs or statuses.
       await require('./whatsapp-inbox').record(v,tables)
