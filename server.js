@@ -205,6 +205,11 @@ app.get('/privacy-policy', (req, res) => {
   res.sendFile('privacy.html', { root: './views' });
 });
 
+// Account and data deletion instructions (linked from the Meta app settings and app stores).
+app.get('/delete-account', (req, res) => {
+  res.sendFile('delete-account.html', { root: './views' });
+});
+
 app.get('/terms-and-conditions', (req, res) => {
   res.sendFile('terms.html', { root: './views' });
 });
