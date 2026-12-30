@@ -68,6 +68,8 @@ const {
   notifyLiveSplitSessionShared,
 } = require('../utils/live-split-notifications');
 const { writeAdminAuditEntry } = require('../utils/admin-audit');
+const { portalAppAuth } = require('../utils/portal-app-auth');
+const { societyDemoOtpFor, tenantDemoOtpFor } = require('../utils/portal-demo-login');
 const { inferUploadKindFromRequest, multerFileFilterFor, validateUploadedFile } = require('../utils/upload-security');
 
 const VIDEO_MOBILE_CACHE_DIR = path.resolve(process.cwd(), 'data', 'video-mobile-cache');
@@ -4775,6 +4777,21 @@ function normalizeTenantPortalOtp(value) {
 }
 
 async function sendTenantPortalOtp(req, tenant, phone) {
+  // App Store / Play Store reviewers cannot receive our SMS. See utils/portal-demo-login.js.
+  const demoOtp = tenantDemoOtpFor(tenant, phone);
+  if (demoOtp) {
+    req.session.tenantPortalPending = {
+      tenantId: Number(tenant.id),
+      phoneDigits: normalizeIndianMobile(phone),
+      requestId: 'store-review-demo',
+      maskedMobile: maskIndianMobile(phone),
+      otpCode: demoOtp,
+      provider: 'store-review-demo',
+      sentAt: new Date().toISOString(),
+    };
+    return { success: true, masked_mobile: maskIndianMobile(phone), requires_otp: true };
+  }
+
   const appOtp = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const otpMessage = `Your RentLedger tenant portal OTP is ${appOtp}. It is valid for 10 minutes.`;
 
@@ -4923,6 +4940,21 @@ function normalizeSocietyPortalOtp(value) {
 }
 
 async function sendSocietyPortalOtp(req, member, phone) {
+  // App Store / Play Store reviewers cannot receive our SMS. See utils/portal-demo-login.js.
+  const demoOtp = societyDemoOtpFor(member, phone);
+  if (demoOtp) {
+    req.session.societyPortalPending = {
+      memberId: Number(member.id),
+      phoneDigits: normalizeIndianMobile(phone),
+      requestId: 'store-review-demo',
+      maskedMobile: maskIndianMobile(phone),
+      otpCode: demoOtp,
+      provider: 'store-review-demo',
+      sentAt: new Date().toISOString(),
+    };
+    return { success: true, masked_mobile: maskIndianMobile(phone), requires_otp: true };
+  }
+
   const appOtp = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const otpMessage = `Your SocietyLedger member portal OTP is ${appOtp}. It is valid for 10 minutes.`;
 
@@ -4994,6 +5026,27 @@ async function sendSocietyPortalOtp(req, member, phone) {
   }
   throw new Error('Society OTP is not configured on the server');
 }
+
+// Expenselyt-Tenant / Expenselyt-Society apps log in with a token instead of the session cookie.
+router.use('/public/tenant-portal', portalAppAuth('tenant', {
+  validate: async (auth) => {
+    const phone = normalizeIndianMobile(auth.phoneDigits || '');
+    if (!phone) return false;
+    const tenant = await pgTenantDb.getTenantPortalRecordByPhone(phone);
+    return !!tenant && Number(tenant.id) === Number(auth.tenantId);
+  },
+}));
+router.use('/public/society-portal', portalAppAuth('society', {
+  validate: async (auth) => {
+    const member = await pgCoreDb.getSocietyMemberPortalRecordById(auth.memberId);
+    if (!member || !member.is_active) return false;
+    const phone = normalizeIndianMobile(auth.phoneDigits || '');
+    const phones = [member.phone_number, ...(Array.isArray(member.phone_numbers) ? member.phone_numbers : [])]
+      .map((value) => normalizeIndianMobile(value || ''))
+      .filter(Boolean);
+    return !!phone && phones.includes(phone);
+  },
+}));
 
 router.post('/public/tenant-portal/send-otp', async (req, res) => {
   try {
@@ -7284,6 +7337,27 @@ router.get('/live-split/friends/:id/activity', async (req, res) => {
     res.status(err.message === 'Live split friend not found' ? 404 : 500).json({ error: err.message });
   }
 });
+
+// WhatsApp Cloud API balance reminders. Limits come from the plan's live_split_wa_* settings, not the nudge quota.
+function liveSplitWhatsAppRoute(handler) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json({ success: true, ...(await handler(req)) });
+    } catch (error) {
+      const code = Number(error.statusCode || 0);
+      if (!code) console.error('[live-split-whatsapp]', error.message);
+      res.status(code >= 400 && code < 500 ? code : 500).json({ error: code ? error.message : 'Unable to load WhatsApp reminders.' });
+    }
+  };
+}
+router.get('/live-split/whatsapp', liveSplitWhatsAppRoute(req => require('../utils/live-split-whatsapp').status(req.session.userId)));
+router.post('/live-split/whatsapp', liveSplitWhatsAppRoute(req =>
+  require('../utils/live-split-whatsapp').setOptIn(req.session.userId, req.body?.enabled)));
+router.get('/live-split/friends/:id/whatsapp', liveSplitWhatsAppRoute(req =>
+  require('../utils/live-split-whatsapp').panel(req.session.userId, req.params.id, null, req.query.currency)));
+router.post('/live-split/friends/:id/whatsapp', liveSplitWhatsAppRoute(req =>
+  require('../utils/live-split-whatsapp').panel(req.session.userId, req.params.id, req.body || {}, req.body?.currency)));
 
 router.post('/live-split/friends/:id/nudge', async (req, res) => {
   try {
@@ -12741,6 +12815,20 @@ async function whatsappHistory(req, res) {
 router.get('/societies/:id/whatsapp-history', whatsappHistory);
 router.post('/societies/:id/whatsapp-history', whatsappHistory);
 
+async function societyWhatsAppPanel(req, res) {
+  res.set('Cache-Control','no-store');
+  try {
+    const data = await require('../utils/society-whatsapp').panel(req.session.userId,
+      req.params.id, req.query.month, req.method === 'POST' ? req.body : null);
+    res.json({ success:true, ...data });
+  } catch (error) {
+    const invalid = error.statusCode === 400;
+    res.status(invalid ? 400 : 500).json({error:invalid ? error.message : 'Unable to load WhatsApp automation.'});
+  }
+}
+router.get('/societies/:id/whatsapp-cloud', societyWhatsAppPanel);
+router.post('/societies/:id/whatsapp-cloud', societyWhatsAppPanel);
+
 router.post('/societies/:id/members', async (req, res) => {
   try {
     const member = await Promise.resolve(pgCoreDb.addSocietyMember(req.session.userId, req.params.id, req.body || {}));
@@ -14107,6 +14195,21 @@ router.post('/tenants/payment-requests/:id/review', async (req, res) => {
     res.status(err.statusCode || 500).json({ error: err.message || 'Could not review payment request.' });
   }
 });
+
+async function tenantWhatsAppPanel(req,res) {
+  res.set('Cache-Control','no-store');
+  try {
+    await pgTenantDb.ensureTenantTables();
+    const result = await require('../utils/tenant-whatsapp').panel(req.session.userId,req.params.id,
+      req.query.month,req.method==='POST'?req.body:null);
+    res.json({success:true,...result});
+  } catch (error) {
+    const invalid = error.statusCode===400;
+    res.status(invalid?400:500).json({error:invalid?error.message:'Unable to load tenant WhatsApp settings.'});
+  }
+}
+router.get('/tenants/buildings/:id/whatsapp-cloud',tenantWhatsAppPanel);
+router.post('/tenants/buildings/:id/whatsapp-cloud',tenantWhatsAppPanel);
 
 router.post('/tenants/buildings/:id/invoices/bulk', async (req, res) => {
   try {

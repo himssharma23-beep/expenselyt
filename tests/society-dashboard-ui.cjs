@@ -37,6 +37,22 @@ test('society dashboard uses real entry forms and fits phone and desktop widths'
     window.open = url => { window.openedChat = url; };
     const history = [];
     window.api = async (path, options) => {
+      if (path === '/api/societies/1/whatsapp-cloud?month=2026-12') {
+        if (!window.checkedSetup) {
+          window.checkedSetup=true;
+          return {success:true,enabled:false,setup:['Add society ID 1 to WHATSAPP_SOCIETY_IDS.']};
+        }
+        window.cloudAction = options?.body || null;
+        return { success:true, enabled:true, history:[], day:0, receipts:false, queued:1,
+          templateStatus:{
+            reminder:{name:'society_maintenance_reminder',language:'en',status:'APPROVED',label:'Approved',approved:true,tone:'ready',reason:''},
+            receipt:{name:'society_payment_received',language:'en',status:'PENDING',label:'In review',approved:false,tone:'review',reason:''},
+          }, members:[
+          {id:2, name:'Member B', unit:'21', kind:'reminder', consent:true, suffix:'0001',amount:500},
+          {id:3, name:'Member C', unit:'22', kind:'reminder', consent:false, suffix:'0002',amount:800},
+          {id:4, name:'Member D', unit:'23', kind:'receipt', consent:true, suffix:'0003',amount:750},
+        ] };
+      }
       if (path === '/api/societies/1/whatsapp-history?month=2026-12') {
         if (options.body) history.unshift({ ...options.body, member_name: 'Member B', confirmed_at: new Date() });
         return {success:true, history:history.slice()};
@@ -48,6 +64,36 @@ test('society dashboard uses real entry forms and fits phone and desktop widths'
   });
   assert.equal(await page.$$eval('.wa-entry', rows => rows.length), 2);
   assert.equal(await page.$eval('#waCount', el => el.textContent), '· 1 ticked');
+  await page.click('#waMode');
+  assert.match(await page.$eval('#waCloud',el=>el.textContent),/society ID 1 to WHATSAPP_SOCIETY_IDS/);
+  await page.click('#waCloud button');
+  await page.waitForSelector('#wcBulk',{visible:true,timeout:2000});
+  assert.equal(await page.$eval('#wcBulk',el=>el.textContent),'Remind all eligible (1)');
+  assert.equal(await page.$eval('[data-send="1"]',el=>el.disabled),true);
+  assert.deepEqual(await page.$$eval('.wc-template',els=>els.map(e=>e.dataset.tone)),['ready','review']);
+  assert.equal(await page.$eval('[data-send="0"]',el=>el.disabled),false);
+  assert.equal(await page.$eval('[data-send="2"]',el=>el.disabled),true,'in-review receipt template blocks sending');
+  const rowText = i => page.$eval(`[data-send="${i}"]`, el => el.closest('.wc-row').textContent);
+  assert.match(await rowText(1), /Record consent to enable sending/);
+  assert.match(await rowText(2), /Waiting for Meta to approve/);
+  assert.doesNotMatch(await rowText(0), /Waiting for Meta|Record consent to enable/);
+  // In-app dialogs only. A native confirm() would fail here.
+  page.on('dialog', dialog => { dialog.dismiss(); assert.fail('native dialog: ' + dialog.message()); });
+  await page.click('[data-consent="1"]');
+  await page.waitForSelector('.confirm-overlay .confirm-btn-yes', {visible:true, timeout:2000});
+  assert.match(await page.$eval('.confirm-box', el => el.textContent), /Record WhatsApp consent[\s\S]*Member C[\s\S]*…0002/);
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'confirm-btn-yes');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.confirm-overlay'), {timeout:2000});
+  assert.equal(await page.evaluate(() => window.cloudAction), null, 'cancelled consent sends nothing');
+  await page.click('#wcBulk');
+  await page.waitForSelector('.confirm-overlay .confirm-btn-yes', {visible:true, timeout:2000});
+  assert.match(await page.$eval('.confirm-box', el => el.textContent), /Send reminders now\?[\s\S]*1 approved reminder /);
+  await page.click('.confirm-btn-yes');
+  await page.waitForFunction(() => window.cloudAction, {timeout:2000});
+  assert.deepEqual(await page.evaluate(()=>window.cloudAction),{type:'bulk',ids:[2]});
+  await page.waitForFunction(() => !document.querySelector('.confirm-overlay'), {timeout:2000});
+  await page.click('#waMode');
   await page.click('#waClear');
   assert.equal(await page.$eval('#waNext', el => el.disabled), true);
   await page.click('#waAll');

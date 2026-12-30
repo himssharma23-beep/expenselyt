@@ -88,6 +88,10 @@ function normalizePlan(row) {
     live_split_nudge_limit: row.live_split_nudge_limit != null ? Number(row.live_split_nudge_limit) : 0,
     live_split_nudge_limit_period: normalizeLiveSplitNudgeLimitPeriod(row.live_split_nudge_limit_period),
     live_split_nudge_same_friend_daily_limit: normalizeLiveSplitSameFriendDailyLimit(row.live_split_nudge_same_friend_daily_limit),
+    live_split_wa_enabled: !!row.live_split_wa_enabled,
+    live_split_wa_limit: row.live_split_wa_limit != null ? Number(row.live_split_wa_limit) : 0,
+    live_split_wa_limit_period: normalizeLiveSplitNudgeLimitPeriod(row.live_split_wa_limit_period),
+    live_split_wa_same_friend_daily_limit: normalizeLiveSplitSameFriendDailyLimit(row.live_split_wa_same_friend_daily_limit),
     ai_query_limit: row.ai_query_limit != null ? Number(row.ai_query_limit) : -1,
     ai_lookup_mode: normalizeAiLookupMode(row.ai_lookup_mode),
     voice_ai_enabled: !!row.voice_ai_enabled,
@@ -144,6 +148,7 @@ function isMissingPlanLiveSplitNudgeColumnError(err) {
     || message.includes('live_split_nudge_limit')
     || message.includes('live_split_nudge_limit_period')
     || message.includes('live_split_nudge_same_friend_daily_limit')
+    || message.includes('live_split_wa_')
   );
 }
 
@@ -172,6 +177,14 @@ async function ensurePlanLiveSplitNudgeColumns(client = null) {
   await runner.query(
     `ALTER TABLE plans
      ADD COLUMN IF NOT EXISTS live_split_nudge_same_friend_daily_limit INTEGER NOT NULL DEFAULT 1`
+  );
+  // WhatsApp Cloud API reminders cost money per message, so they have their own plan limits. Off by default.
+  await runner.query(
+    `ALTER TABLE plans
+     ADD COLUMN IF NOT EXISTS live_split_wa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+     ADD COLUMN IF NOT EXISTS live_split_wa_limit INTEGER NOT NULL DEFAULT 0,
+     ADD COLUMN IF NOT EXISTS live_split_wa_limit_period TEXT NOT NULL DEFAULT 'month',
+     ADD COLUMN IF NOT EXISTS live_split_wa_same_friend_daily_limit INTEGER NOT NULL DEFAULT 1`
   );
   await runner.query(
     `UPDATE plans
@@ -1452,8 +1465,8 @@ async function createPlan(data) {
       await client.query('UPDATE plans SET auto_assign_on_signup = FALSE');
     }
     const result = await client.query(
-      `INSERT INTO plans (name, description, price_monthly, price_yearly, is_free, is_active, auto_assign_on_signup, allow_live_split_friend_delete, live_split_nudge_enabled, live_split_nudge_limit, live_split_nudge_limit_period, live_split_nudge_same_friend_daily_limit, ai_query_limit, ai_lookup_mode, voice_ai_enabled, voice_ai_limit, voice_ai_limit_period)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+      `INSERT INTO plans (name, description, price_monthly, price_yearly, is_free, is_active, auto_assign_on_signup, allow_live_split_friend_delete, live_split_nudge_enabled, live_split_nudge_limit, live_split_nudge_limit_period, live_split_nudge_same_friend_daily_limit, ai_query_limit, ai_lookup_mode, voice_ai_enabled, voice_ai_limit, voice_ai_limit_period, live_split_wa_enabled, live_split_wa_limit, live_split_wa_limit_period, live_split_wa_same_friend_daily_limit)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
        RETURNING id`,
       [
         data.name,
@@ -1473,6 +1486,10 @@ async function createPlan(data) {
         !!data.voice_ai_enabled,
         data.voice_ai_limit != null ? Number(data.voice_ai_limit) : 0,
         normalizeVoiceAiLimitPeriod(data.voice_ai_limit_period),
+        !!data.live_split_wa_enabled,
+        data.live_split_wa_limit != null ? Number(data.live_split_wa_limit) : 0,
+        normalizeLiveSplitNudgeLimitPeriod(data.live_split_wa_limit_period || 'month'),
+        normalizeLiveSplitSameFriendDailyLimit(data.live_split_wa_same_friend_daily_limit),
       ]
     );
     const planId = Number(result.rows[0].id);
@@ -1539,6 +1556,22 @@ async function updatePlan(id, data) {
     if (data.live_split_nudge_same_friend_daily_limit !== undefined) {
       params.push(normalizeLiveSplitSameFriendDailyLimit(data.live_split_nudge_same_friend_daily_limit));
       fields.push(`live_split_nudge_same_friend_daily_limit = $${params.length}`);
+    }
+    if (data.live_split_wa_enabled !== undefined) {
+      params.push(!!data.live_split_wa_enabled);
+      fields.push(`live_split_wa_enabled = $${params.length}`);
+    }
+    if (data.live_split_wa_limit !== undefined) {
+      params.push(Number(data.live_split_wa_limit) || 0);
+      fields.push(`live_split_wa_limit = $${params.length}`);
+    }
+    if (data.live_split_wa_limit_period !== undefined) {
+      params.push(normalizeLiveSplitNudgeLimitPeriod(data.live_split_wa_limit_period));
+      fields.push(`live_split_wa_limit_period = $${params.length}`);
+    }
+    if (data.live_split_wa_same_friend_daily_limit !== undefined) {
+      params.push(normalizeLiveSplitSameFriendDailyLimit(data.live_split_wa_same_friend_daily_limit));
+      fields.push(`live_split_wa_same_friend_daily_limit = $${params.length}`);
     }
     if (data.ai_query_limit !== undefined) {
       params.push(Number(data.ai_query_limit));
@@ -2289,6 +2322,8 @@ module.exports = {
   deletePlan,
   getUserAiLookupModes,
   getUserLiveSplitAccess,
+  usageRangeStart,
+  ensurePlanLiveSplitNudgeColumns,
   getUserVoiceAiAccess,
   consumeUserLiveSplitNudgeUsage,
   countUserLiveSplitNudgesForFriendOnDay,

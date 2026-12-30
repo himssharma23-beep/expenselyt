@@ -524,6 +524,8 @@ async function ensureTenantTables() {
   await query(`ALTER TABLE tenant_invoices ADD COLUMN IF NOT EXISTS split_config JSONB NOT NULL DEFAULT '{}'::jsonb`);
   await query(`ALTER TABLE tenant_invoices ADD COLUMN IF NOT EXISTS roommate_count_snapshot INTEGER NOT NULL DEFAULT 1`);
   await query(`ALTER TABLE tenant_invoices ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'pending'`);
+  await query(`ALTER TABLE tenant_invoices ADD COLUMN IF NOT EXISTS issued_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS payment_recorded_at TIMESTAMPTZ`);
   await query(`ALTER TABLE tenant_invoices ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(12,2) NOT NULL DEFAULT 0`);
   await query(`ALTER TABLE tenant_invoices ADD COLUMN IF NOT EXISTS extra_electricity_units INTEGER NOT NULL DEFAULT 0`);
   await query(`
@@ -1450,6 +1452,7 @@ async function reviewTenantInvoicePaymentRequest(userId, requestId, data = {}) {
       await client.query(
         `UPDATE tenant_invoices
          SET payment_status = $1,
+             payment_recorded_at = CASE WHEN $2 > paid_amount THEN NOW() ELSE payment_recorded_at END,
              paid_amount = $2,
              updated_at = NOW()
          WHERE id = $3`,
@@ -1982,12 +1985,12 @@ async function createOrUpdateTenantInvoice(userId, tenantId, data = {}) {
       tenant_id, invoice_month, due_date, tenant_name_snapshot, building_name_snapshot, room_label_snapshot,
       contact_number_snapshot, rent_amount_snapshot, electricity_unit_price_snapshot, sewerage_charge_snapshot,
       water_charge_snapshot, cleaning_charge_snapshot, other_charges_snapshot, other_charge_items, previous_electricity_units,
-      current_electricity_units, extra_electricity_units, electricity_units_used, electricity_amount, total_amount, split_config, roommate_count_snapshot, payment_status, paid_amount, notes, updated_at
+      current_electricity_units, extra_electricity_units, electricity_units_used, electricity_amount, total_amount, split_config, roommate_count_snapshot, payment_status, paid_amount, notes, updated_at, issued_at, payment_recorded_at
      ) VALUES (
       $1, $2, $3, $4, $5, $6,
       $7, $8, $9, $10,
       $11, $12, $13, $14::jsonb,
-      $15, $16, $17, $18, $19, $20, $21::jsonb, $22, $23, $24, $25, NOW()
+      $15, $16, $17, $18, $19, $20, $21::jsonb, $22, $23, $24, $25, NOW(), NOW(), CASE WHEN $24::numeric > 0 THEN NOW() END
      )
      ON CONFLICT (tenant_id, invoice_month)
      DO UPDATE SET due_date = EXCLUDED.due_date,
@@ -2011,6 +2014,8 @@ async function createOrUpdateTenantInvoice(userId, tenantId, data = {}) {
                    split_config = EXCLUDED.split_config,
                    roommate_count_snapshot = EXCLUDED.roommate_count_snapshot,
                    payment_status = EXCLUDED.payment_status,
+                   payment_recorded_at = CASE WHEN EXCLUDED.paid_amount > tenant_invoices.paid_amount
+                     THEN NOW() ELSE tenant_invoices.payment_recorded_at END,
                    paid_amount = EXCLUDED.paid_amount,
                    notes = EXCLUDED.notes,
                    updated_at = NOW()
@@ -2075,6 +2080,7 @@ async function updateTenantInvoicePaymentStatus(userId, invoiceId, data = {}) {
   const result = await query(
     `UPDATE tenant_invoices
      SET payment_status = $1,
+         payment_recorded_at = CASE WHEN $2 > paid_amount THEN NOW() ELSE payment_recorded_at END,
          paid_amount = $2,
          updated_at = NOW()
      WHERE id = $3

@@ -24,11 +24,16 @@
 .tn-stats>div{background:#ffffff18;border:1px solid #ffffff32;border-radius:13px;padding:10px 12px;overflow-wrap:anywhere}
 .tn-stats b{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#e2f0e7}
 .tn-stats strong,.tn-metrics strong{display:block;font:700 17px/1.7 var(--mono)}
-.tn .tenant-ledger-tab-set,.tn-panel,.tn .card,.tn-recipient{border-radius:15px;border:1px solid var(--edge);background:white;box-shadow:none;min-width:0}
-.tn .tenant-ledger-tab-set{display:flex;flex-wrap:nowrap;margin:14px 0;padding:4px;gap:4px;overflow:auto;border-radius:12px}
-.tn .tenant-ledger-tab{flex:1;padding:9px 12px;border-radius:9px;font-weight:600;box-shadow:none;color:#26382e}
-.tn .tenant-ledger-tab.active{background:var(--pine);color:white}
-.tn .tenant-ledger-tab span{display:inline-block;background:#eef4f0;border-radius:12px;font-size:10px;min-width:18px;margin-left:4px;padding:1px 4px}
+.tn-panel,.tn .card,.tn-recipient{border-radius:15px;border:1px solid var(--edge);background:white;box-shadow:none;min-width:0}
+/* Section tabs: same underlined strip as the society page, content inside the same panel. */
+.tn-tabpanel{background:white;border:1px solid var(--edge);border-radius:18px;margin-top:14px;min-width:0}
+.tn .tenant-ledger-tab-set{display:flex;flex-wrap:nowrap;margin:0;padding:0 10px;gap:0;overflow-x:auto;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:none;scrollbar-width:thin}
+.tn .tenant-ledger-tab{flex:none;height:50px;padding:8px 12px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;box-shadow:none;color:#26382e;font:500 13px Poppins,"Segoe UI",sans-serif;white-space:nowrap;cursor:pointer}
+.tn .tenant-ledger-tab:hover{background:#edf6f0}
+.tn .tenant-ledger-tab[aria-pressed=true]{color:var(--pine);font-weight:600;border-bottom-color:var(--pine)}
+.tn .tenant-ledger-tab b{display:inline-block;background:#e6f1ea;color:var(--pine);border-radius:20px;padding:1px 6px;margin-left:5px;font-size:11px;font-weight:600}
+.tn .tenant-ledger-tab[aria-pressed=true] b{background:var(--pine);color:white}
+.tn-tabpanel>.tenant-ledger-section-shell{padding:14px;background:#fafbfa;border-radius:0 0 18px 18px;margin:0}
 .tn .active span{background:#ffffff25}
 .tn .tenant-ledger-section-shell{grid-template-columns:minmax(0,1fr);gap:14px}
 .tn-panel{padding:14px}
@@ -91,7 +96,6 @@
 .tn-item .tn-grow{min-width:86px}
 .tn-bill{min-width:100%;width:100%}
 .tn-recipient .tn-grow{flex-basis:70%}
-.tn .tenant-ledger-tab{padding:9px 7px}
 .tn-metrics>div{padding:8px}
 .tn-metrics strong{font-size:12px}
 }
@@ -126,9 +130,9 @@
 .tn .tenant-ledger-table-wrap table th:last-child{background:#f2f6f4}
 
 @media(max-width:730px){
-  .tn .tenant-ledger-tab-set{display:flex;flex-wrap:wrap}
-  .tn .tenant-ledger-tab{font-size:11px;min-height:38px;flex:1 1 29%}
-  .tn .tenant-ledger-tab span{margin:0}
+  .tn .tenant-ledger-tab-set{padding:0 4px}
+  .tn .tenant-ledger-tab{flex:1 1 auto;padding:8px 6px;height:46px;font-size:12px}
+  .tn-tabpanel>.tenant-ledger-section-shell{padding:10px}
   .tn .tenant-ledger-report-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .tn .tenant-ledger-report-filters .fi{min-width:0;font-size:12px}
   .tenant-editor-modal-shell .tenant-editor-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
@@ -211,4 +215,8 @@
   .tn-dialog .tenant-bulk-total{margin-left:auto;font-size:14px}
   .tn-dialog .tenant-bulk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
   .tn-dialog .tenant-bulk-field:last-child{grid-column:1/-1}
+}
+@media(max-width:420px){
+  .tn .tenant-ledger-tab{padding:6px 3px;font-size:11px}
+  .tn .tenant-ledger-tab b{margin-left:3px;padding:0 5px;font-size:10px}
 }

@@ -501,7 +501,11 @@ async function getPetrolDivideMonths(userId) {
   for (const row of monthRows) {
     const monthData = await getPetrolDivideMonth(userId, String(row.month_key));
     const total = r2((monthData.totals || []).reduce((sum, item) => sum + n(item.real_total), 0));
+    const self = (monthData.totals || []).find((item) => !(Number(item.friend_id) > 0)) || {};
+    const fakeTotal = r2((monthData.entries || []).filter((e) => e.is_fake).reduce((sum, e) => sum + n(e.amount_used), 0));
     result.push({
+      my_share: r2(self.real_total),
+      fake_total: fakeTotal,
       month_key: String(row.month_key),
       petrol_price: r2(row.petrol_price),
       fake_increase_pct: r2(row.fake_increase_pct || 0),

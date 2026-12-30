@@ -48,6 +48,8 @@ app.use(securityHeaders);
 app.use(corsForApp);
 // Meta verifies this callback without an Expense Lite session.
 app.get('/api/whatsapp/webhook', require('./routes/whatsapp-verification'));
+const societyWhatsApp = require('./utils/society-whatsapp');
+app.post('/api/whatsapp/webhook', express.raw({type:'application/json', limit:'2mb', inflate:false}), societyWhatsApp.webhook);
 
 // ─── Middleware ───────────────────────────────────────────────
 app.use(express.json({ limit: '25mb' }));
@@ -366,6 +368,13 @@ setTimeout(() => {
   const packingReminders = () => require('./utils/trip-checklist-reminders').runTripChecklistReminders()
     .catch(err => console.error('[trip-packing]', err.message));
   packingReminders();
+  const dispatchWhatsApp = () => societyWhatsApp.cycle().catch(() => console.error('[whatsapp] Queue processing failed'));
+  dispatchWhatsApp();
+  setInterval(dispatchWhatsApp, 10000);
+  const dispatchTenantWhatsApp = () => require('./utils/tenant-whatsapp').cycle()
+    .catch(() => console.error('[tenant-whatsapp] Queue processing failed'));
+  dispatchTenantWhatsApp();
+  setInterval(dispatchTenantWhatsApp, 10000);
   setInterval(packingReminders, 60 * 1000);
   runMonthlyEmailCycle().catch(() => {});
   runPushCycle().catch(() => {});

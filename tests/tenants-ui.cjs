@@ -9,7 +9,7 @@ test('Tenant dashboard, bill drafts and filters',async t=>{
  p.on('pageerror',e=>errors.push(e.message));
  await p.setOfflineMode(true);
  await p.setContent('<div id="main"></div><div id="modalOverlay" class="overlay" style="display:none"><div id="modalContent"></div></div>');
- for(const name of ['app','tenants'])await p.addStyleTag({path:path.resolve(__dirname,'../public/css/'+name+'.css')});
+ for(const name of ['app','tenants','society-forms'])await p.addStyleTag({path:path.resolve(__dirname,'../public/css/'+name+'.css')});
  for(const name of ['utils','app','tenant-invoice-summary','tenants'])await p.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
  await p.addStyleTag({content:'* {animation:none!important;transition:none!important}'});
  await p.evaluate(()=>{
@@ -67,6 +67,43 @@ test('Tenant dashboard, bill drafts and filters',async t=>{
    assert.doesNotMatch(url.searchParams.get('text'),/Cole/);
    await p.click('#tn-compose .tn-segment button:nth-child(2)');
    assert.equal((await p.$$('.tn-recipient')).length,1);
+   await p.evaluate(()=>{
+     window.api=async (path,options)=>{
+       window.lastCloud={path,body:options?.body};
+       return {success:true,enabled:true,kinds:['invoice','receipt','reminder'],history:[],
+         templateStatus:{
+           invoice:{name:'tenant_monthly_invoice',language:'en',status:'APPROVED',label:'Approved',approved:true,tone:'ready',reason:''},
+           receipt:{name:'tenant_payment_received',language:'en',status:'REJECTED',label:'Rejected',approved:false,tone:'blocked',reason:'INVALID FORMAT'},
+           reminder:{name:'tenant_payment_reminder',language:'en',status:'PENDING',label:'In review',approved:false,tone:'review',reason:''},
+         },rows:[
+         {id:1,invoice_id:101,name:'Aman',unit:'Room 1',consent:true,suffix:'1111',amounts:{invoice:12500,receipt:500,reminder:12000}},
+         {id:2,invoice_id:102,name:'Bea',unit:'Room 2',consent:false,suffix:'2222',amounts:{invoice:12500}},
+       ]};
+     };
+   });
+   await p.click('#tn-cloud-mode');
+   await p.waitForSelector('#tw-bulk',{visible:true,timeout:2500});
+   assert.equal(await p.$eval('#tw-bulk',el=>el.textContent),'Send eligible (1)');
+   assert.equal(await p.$eval('[data-deliver="1"]',el=>el.disabled),true);
+   await check('cloud');
+   assert.match(await p.$eval('[data-deliver="1"]',el=>el.closest('.wc-row').textContent),/Record consent to enable sending/);
+   const native=d=>{d.dismiss();assert.fail('native dialog: '+d.message());};
+   p.on('dialog',native);
+   await p.click('#tw-bulk');
+   await p.waitForSelector('.confirm-overlay .confirm-btn-yes',{visible:true,timeout:2000});
+   assert.match(await p.$eval('.confirm-box',el=>el.textContent),/Invoice PDF[\s\S]*1[\s\S]*eligible tenant /);
+   await p.click('.confirm-btn-yes');
+   await p.waitForFunction(()=>window.lastCloud?.body,{timeout:2000});
+   assert.deepEqual(await p.evaluate(()=>window.lastCloud),{path:'/api/tenants/buildings/1/whatsapp-cloud?month=2026-12',body:{type:'bulk',kind:'invoice',ids:[101]}});
+   await p.waitForFunction(()=>!document.querySelector('.confirm-overlay'),{timeout:2000});
+   p.off('dialog',native);
+   await p.select('#waCloud select','receipt');
+   assert.equal(await p.$eval('.wc-template',el=>el.dataset.tone),'blocked');
+   assert.match(await p.$eval('.wc-template',el=>el.textContent),/Rejected[\s\S]*INVALID FORMAT/);
+   assert.equal(await p.$eval('[data-deliver="0"]',el=>el.disabled),true,'rejected template blocks sending');
+   assert.match(await p.$eval('[data-deliver="0"]',el=>el.closest('.wc-row').textContent),/Template rejected\. Fix it in WhatsApp Manager/);
+   assert.equal(await p.$eval('#tw-bulk',el=>el.disabled),true);
+   await p.click('#tn-cloud-mode');
    await p.evaluate(()=>closeModal());
    for(const tab of ['tenants','invoices','reports','overview']){
      await p.click('[data-tenant-tab="'+tab+'"]');

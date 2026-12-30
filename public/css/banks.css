@@ -139,3 +139,55 @@ body:has(.bk) .confirm-btn-yes{background:#b42318;color:white;border-radius:10px
 .bk-pop .bank-history-stat-card{padding:10px;display:flex;align-items:center;justify-content:space-between}
 .bk-pop .bank-history-summary-grid{gap:5px}
 }
+
+/* Compact bank page: smaller hero and tiles, one action row, inline balance editing. */
+.bk.tab-content{gap:12px}
+.bk h1{font-size:21px}
+.bk-hero{border-radius:16px;padding:14px 18px}
+.bk-total{font-size:28px;margin:2px 0}
+.bk-hero .bk-track{margin:10px 0 6px;height:8px}
+.bk-legend{font-size:11px;margin-bottom:10px}
+.bk-stats{gap:8px}
+.bk-stats>div,.bk-flags span{padding:7px 12px;border-radius:10px}
+.bk-stats b,.bk-teaser b{font-size:16px;margin-top:2px}
+.bk-hero .bk-line button{min-height:34px;padding:6px 12px}
+.bk-grid{gap:10px}
+.bk-card,.bk-panel,.bk .bk-teaser,.bk .bk-new{border-radius:14px;padding:12px 14px}
+.bk-card,.bk .bk-new{gap:8px}
+.bk-ribbon{margin:-12px -14px 0;padding:5px 14px;border-radius:12px 12px 0 0;font-size:10px}
+.bk-logo,.bk-new span{width:34px;height:34px;font-size:11px;border-radius:10px}
+.bk strong{font-size:13.5px}
+.bk-card>.bk-line:first-of-type>button,.bk-default>.bk-line>button{width:30px;height:30px;min-height:30px;padding:0}
+.bk-card>.bk-line>button svg{width:15px;height:15px}
+.bk .bk-value{font-size:21px;cursor:pointer;display:flex;align-items:center;gap:6px;align-self:flex-start;border-radius:9px;padding:1px 6px;margin-left:-6px;max-width:calc(100% + 6px)}
+.bk .bk-value:hover,.bk .bk-value:focus-visible{background:var(--mint);outline:none}
+.bk .bk-value.bk-editing{align-self:stretch;flex-wrap:nowrap;cursor:default;background:var(--mint);padding:4px;margin:0;max-width:none}
+.bk-editing .bank-bal-input{flex:1;min-width:0;width:100%;font:700 18px/1.2 "JetBrains Mono",var(--mono);letter-spacing:-.03em;color:var(--ink);background:white;border:1px solid #c6d8cd;border-radius:8px;padding:5px 8px}
+.bk-editing .bank-bal-input:focus{outline:none;border-color:var(--pine);box-shadow:0 0 0 3px #1b5e3f1f}
+.bk-editing .bank-bal-btn{width:34px;min-height:34px;padding:0;font-size:15px;flex:none}
+.bk-editing .bank-bal-save{background:var(--pine);border-color:var(--pine);color:white}
+.bk-editing .bank-bal-save:hover{background:#10432c}
+.bk-editing .bank-bal-cancel{color:#b42318}
+.bk-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}
+.bk .bk-meta .bk-warning{padding:2px 8px;font-size:10px;align-self:center}
+.bk-card-actions{display:flex;gap:6px}
+.bk-card-actions .bk-primary{flex:1 1 auto;min-width:0}
+.bk-card-actions button{min-height:34px;padding:6px 10px;white-space:nowrap}
+.bk-card-actions button:not(.bk-primary){flex:none}
+.bk-card-actions button svg{width:15px;height:15px}
+.bk .bk-new{min-height:90px}
+@container(max-width:440px){
+ .bk-card-actions button:not(.bk-primary) span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+ .bk-card-actions button:not(.bk-primary){width:38px;padding:0}
+ .bk-total{font-size:24px}
+ .bk-hero{padding:12px 14px}
+ .bk-hero>.bk-head>div:first-child{font-size:11px;line-height:1.4}
+ .bk-hero .bk-track{margin:8px 0 5px}
+ .bk-legend{gap:4px 12px;margin-bottom:8px}
+ .bk-hero .bk-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .bk-hero .bk-stats>div,.bk-hero .bk-stats>div:last-child{grid-column:auto;display:block;padding:6px 8px}
+ .bk-hero .bk-stats small{font-size:8.5px;letter-spacing:.06em}
+ .bk-hero .bk-stats b{font-size:12.5px}
+}
+.bk-editing .bank-bal-input::-webkit-inner-spin-button,.bk-editing .bank-bal-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.bk-editing .bank-bal-input{-moz-appearance:textfield;appearance:textfield}

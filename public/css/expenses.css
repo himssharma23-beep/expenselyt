@@ -1,21 +1,22 @@
 .ex-page{--pine:#1b6042;--line:#dfe8e3;--mono:'JetBrains Mono',Consolas,monospace;color:#17281f;font:12px/1.5 Poppins,system-ui,sans-serif}
 .ex-page :is(button,select,input,summary){font:inherit;cursor:pointer;color:inherit}
 .ex-page button{border:0;background:none}
-.ex-hero{background:linear-gradient(#ffffff0c 1px,transparent 1px),linear-gradient(90deg,#ffffff0c 1px,transparent 1px),var(--pine);background-size:28px 28px;border-radius:20px;padding:20px 22px;color:white}
+.ex-hero{background:linear-gradient(#ffffff0c 1px,transparent 1px),linear-gradient(90deg,#ffffff0c 1px,transparent 1px),var(--pine);background-size:28px 28px;border-radius:16px;padding:14px 18px;color:white}
 .ex-top,.ex-buttons,.ex-bottom,.ex-controls>div,.ex-tabs,.ex-day,.ex-list header,.ex-edit,.ex-info>div{display:flex;align-items:center;gap:8px}
-.ex-top{align-items:flex-start;gap:14px;flex-wrap:wrap}
-.ex-total{flex:1 1 240px;overflow-wrap:anywhere}
+.ex-top{align-items:center;gap:12px;flex-wrap:wrap}
+.ex-total{flex:1 1 240px;min-width:0}
 .ex-total h1{font-weight:700;font-family:inherit;font-size:11px;letter-spacing:1.25px;text-transform:uppercase;color:#e1f2e9;margin:0}
-.ex-total strong{display:block;font:700 clamp(23px,3vw,32px)/1.4 var(--mono)}
-.ex-total em,.ex-count{font-size:11px}
+.ex-total strong{display:block;font:700 clamp(20px,2.4vw,26px)/1.25 var(--mono)}
+.ex-total em,.ex-count{font-size:10.5px}
+.ex-total em{display:block;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ex-count{text-align:right}
-.ex-count b{display:block;font:700 20px/1.2 var(--mono)}
-.ex-buttons>button,.ex-buttons summary{background:#ffffff20;border:1px solid #ffffff48;padding:10px 13px;font-weight:600;border-radius:10px;white-space:nowrap}
+.ex-count b{display:block;font:700 17px/1.2 var(--mono)}
+.ex-buttons>button,.ex-buttons summary{background:#ffffff20;border:1px solid #ffffff48;padding:8px 12px;font-weight:600;border-radius:10px;white-space:nowrap}
 .ex-buttons>button:last-child{background:white;color:#144d36}
 .ex-buttons>button:hover,.ex-buttons summary:hover{box-shadow:0 0 0 2px #fedc86}
 .ex-buttons .expense-more-popover{color:#182921}
-.ex-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;margin:16px 0}
-.ex-chart button{display:flex;flex-direction:column;justify-content:end;gap:6px;font-size:10px;font-weight:600;min-height:72px;align-items:center;padding:0}
+.ex-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;margin:10px 0 8px}
+.ex-chart button{display:flex;flex-direction:column;justify-content:end;gap:3px;font-size:9.5px;font-weight:600;min-height:44px;align-items:center;padding:0}
 .ex-chart i{width:100%;background:#ffffff38;border-radius:5px 5px 1px 1px}
 .ex-chart .active,.ex-chart button:hover{color:#ffe098}
 .ex-chart :is(.active,:hover) i{background:currentColor}
@@ -29,25 +30,25 @@
 .ex-hero .expense-bank-balances ul{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0}
 .ex-hero .expense-bank-balances li{border:0;background:#0c4934a8;color:white;font-size:10px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .ex-hero .expense-bank-balances strong,.ex-bottom b{color:white;font:700 11px var(--mono)}
-.ex-controls,.ex-list{background:white;border:1px solid var(--line);border-radius:16px;margin-top:14px}
-.ex-controls{padding:13px;display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+.ex-controls,.ex-list{background:white;border:1px solid var(--line);border-radius:14px;margin-top:10px}
+.ex-controls{padding:9px 10px;display:grid;gap:7px;grid-template-columns:minmax(0,1fr)}
 .ex-controls>div{flex-wrap:wrap}
-.ex-controls :is(input,select),.ex-controls>div>button,.ex-form .fi{border:1px solid #d5e1da;border-radius:10px;min-height:37px;padding:8px 11px;background:white;min-width:0}
+.ex-controls :is(input,select),.ex-controls>div>button,.ex-form .fi{border:1px solid #d5e1da;border-radius:9px;min-height:33px;padding:6px 10px;background:white;min-width:0}
 .ex-controls input{flex:1 1 190px;cursor:text}
 .ex-controls select{max-width:160px}
 .ex-tabs{background:#edf2ef;gap:2px;padding:3px;border-radius:10px}
-.ex-tabs button{flex:1;padding:7px 10px;border-radius:7px}
+.ex-tabs button{flex:1;padding:5px 9px;border-radius:7px}
 .ex-tabs button[aria-pressed=true]{background:var(--pine);color:white;font-weight:600}
 .ex-months{position:relative;flex:1;min-width:0;overflow:auto;scrollbar-width:thin}
 .ex-list{overflow:hidden}
-.ex-list header{background:#f3f6f4;justify-content:space-between;padding:11px 16px;flex-wrap:wrap}
+.ex-list header{background:#f3f6f4;justify-content:space-between;padding:7px 14px;flex-wrap:wrap}
 .ex-list select{border:0;background:transparent;color:var(--pine)}
 .ex-list p{text-align:center;padding:30px}
-.ex-day,.ex-row{padding:10px 16px}
+.ex-day,.ex-row{padding:7px 14px}
 .ex-day time,.ex-tile{width:40px;height:40px;border-radius:11px;display:grid;place-content:center;text-align:center;border:1px solid var(--line);font:700 16px/1.1 var(--mono)}
-.ex-day{flex-wrap:wrap;gap:10px;padding-block:12px 6px}
-.ex-day time{height:36px;border-radius:9px;border-color:#d1dfd7;font-family:inherit;font-weight:700}
-.ex-day>span,.ex-day>small,.ex-day strong{border-radius:20px;padding:5px 10px;line-height:14px;max-width:100%;overflow-wrap:anywhere}
+.ex-day{flex-wrap:wrap;gap:8px;padding-block:9px 3px}
+.ex-day time{width:34px;height:30px;font-size:14px;border-radius:8px;border-color:#d1dfd7;font-family:inherit;font-weight:700}
+.ex-day>span,.ex-day>small,.ex-day strong{border-radius:20px;padding:3px 9px;line-height:14px;max-width:100%;overflow-wrap:anywhere}
 .ex-day>span{text-transform:uppercase;font-size:10px;letter-spacing:.55px;font-weight:700}
 .ex-weekday{color:#18583e;background:#e6f1eb}
 .ex-relative{color:#94550d;background:#fff1d9}
@@ -58,12 +59,12 @@
 .ex-info>div{color:#65766d;font-size:10px}
 .ex-value{font:700 12px var(--mono);text-align:right}
 .ex-value.Income{color:var(--pine)}
-.ex-row{display:grid;grid-template-columns:36px minmax(0,1fr) 60px minmax(95px,auto) 62px;align-items:center;gap:10px;border-bottom:1px solid #f2f5f3}
+.ex-row{display:grid;grid-template-columns:30px minmax(0,1fr) 60px minmax(95px,auto) 62px;align-items:center;gap:10px;border-bottom:1px solid #f2f5f3}
 .ex-row:hover{background:#fafcfb}
-.ex-tile{font-size:12px;color:#91a19a;background:#eff3f1;width:34px;height:34px;border:0}
+.ex-tile{font-size:12px;color:#91a19a;background:#eff3f1;width:30px;height:30px;border:0}
 .ex-info{overflow-wrap:anywhere}
 .ex-info>b{font-size:13px;font-weight:600}
-.ex-info>div{flex-wrap:wrap;gap:5px;margin-top:3px}
+.ex-info>div{flex-wrap:wrap;gap:5px;margin-top:2px}
 .ex-info button,.ex-kind{border-radius:16px;color:#8d530e;background:#fff1d5;padding:2px 8px;font-size:10px;font-weight:600;justify-self:center}
 .ex-source:before{display:inline-block;width:13px;background:var(--pine);margin-right:4px}
 .ex-source.card-source:before{background:#cf820e}
@@ -96,24 +97,37 @@
 .ex-manager .modal-head h3{color:#1b6042}
 .ex-form .modal-body .fa{position:sticky;bottom:-1px;background:white;z-index:2;padding-block:10px}
 .ex-month-select{display:none}
+@media(min-width:761px){
+.ex-hero{display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1.15fr);column-gap:22px;align-items:end}
+.ex-top{grid-column:1/-1}
+.ex-chart{margin:10px 0 0}
+.ex-bottom{margin-top:10px;justify-content:flex-end;align-self:end;gap:6px}
+.ex-hero #expenseBankBalances{flex-basis:100%;margin-left:0}
+.ex-hero .expense-bank-balances ul{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}
+.ex-hero .expense-bank-balances ul>li:first-child{margin-left:auto}
+.ex-hero .expense-bank-balances li{flex:none;white-space:nowrap}
+.ex-bottom>span{padding:4px 9px}
+.ex-hero .expense-bank-balances li{padding:4px 9px}
+}
 @media(max-width:760px){
 .ex-months{display:none}
 .ex-controls .ex-month-select{display:block}
 .ex-controls>div:first-child select{flex:1;max-width:none}
-.ex-hero{padding:15px}
+.ex-hero{padding:12px 13px}
+.ex-total{flex-basis:60%}
+.ex-chart{margin:8px 0 6px}
 .ex-top{gap:10px}
-.ex-total{flex-basis:68%}
 .ex-buttons{width:100%;gap:5px}
-.ex-buttons>button,.ex-buttons summary{font-size:11px;padding:10px 7px}
+.ex-buttons>button,.ex-buttons summary{font-size:11px;padding:8px 7px}
 .ex-buttons>button{flex:1}
 .ex-buttons .expense-more-popover{right:auto;left:0}
 .ex-hero #expenseBankBalances{margin-left:0}
 .ex-hero .expense-bank-balances ul{flex-wrap:nowrap;overflow:auto}
 .ex-hero .expense-bank-balances li{flex:none;white-space:nowrap}
 .ex-controls input{flex-basis:100%}
-.ex-controls>div:last-child .ex-tabs{flex-basis:100%}
-.ex-controls>div:last-child select{flex:1;max-width:60%}
-.ex-day,.ex-row{padding:9px 10px;gap:6px}
+.ex-controls>div:last-child .ex-tabs{flex:1 1 150px}
+.ex-controls>div:last-child select{flex:1 1 110px;max-width:none}
+.ex-day,.ex-row{padding:7px 10px;gap:6px}
 .ex-row{grid-template-columns:32px minmax(0,1fr) auto;grid-template-rows:auto auto}
 .ex-info{grid-row:1/3;grid-column:2}
 .ex-tile{grid-row:1/3;width:30px;height:30px}
@@ -124,7 +138,8 @@
 .ex-day time{height:32px;width:33px;font-size:14px}
 .ex-day>span,.ex-day>small{font-size:9px;letter-spacing:0;padding:4px 6px}
 .ex-day strong{font-size:11px;padding:4px 7px}
-.ex-controls{padding:10px}
+.ex-controls{padding:8px}
+.ex-controls>div:last-child>button{display:none}
 .ex-form .fg{grid-template-columns:minmax(0,1fr)}
 }
 

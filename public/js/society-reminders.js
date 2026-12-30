@@ -101,7 +101,9 @@ function societyReminderDialog() {
   let busy = false, loaded = false;
   const state = createReminderSession(detail, societyMonthLabel(_societyMonth), fmtCur);
   openSocietyForm('reminders', 'WhatsApp payment reminders',
-    state.month + ' · Opens WhatsApp with the message ready — you just tap Send', `
+    state.month + ' · Send manually or use approved WhatsApp templates', `
+    <div class="wa-mode"><button id="waMode" class="btn btn-s">Cloud API · reminders & receipts</button></div>
+    <section id="waCloud" hidden></section>
     <div class="wa-columns">
       <section>
         <div class="sf-line"><label for="waMessage">Message</label><button id="waReset">Reset to default</button></div>
@@ -140,6 +142,7 @@ function societyReminderDialog() {
   const modal = document.getElementById('modalContent');
   const el = id => modal.querySelector('#wa' + id);
   const message = el('Message');
+  societyCloudPanel(modal, path.replace('whatsapp-history?', 'whatsapp-cloud?'));
   const list = modal.querySelector('.wa-list');
   const entries = [...list.querySelectorAll('.wa-entry')];
   message.value = state.message;
@@ -194,8 +197,9 @@ function societyReminderDialog() {
           const undo = document.createElement('button');
           undo.textContent = 'Undo';
           undo.onclick = () => {
-            if (confirm('Undo this send confirmation for ' + log.member_name + '?'))
-              sync({ action: 'undo', send_id: log.send_id });
+            confirmDialog('Undo the send confirmation for <strong>' + escHtml(log.member_name) + '</strong>?',
+              { title: 'Undo confirmation?', confirmText: 'Undo', icon: '↺', tone: 'whatsapp' })
+              .then(ok => { if (ok) sync({ action: 'undo', send_id: log.send_id }); });
           };
           line.append(undo);
         }
@@ -289,4 +293,115 @@ function societyReminderDialog() {
   el('Clear').onclick = () => { state.selectAll(false); update(); };
   el('Summary').textContent = 'Loading history…';
   sync();
+}
+
+function societyCloudPanel(modal, path) {
+  const panel = modal.querySelector('#waCloud');
+  const mode = modal.querySelector('#waMode');
+  const month = new URLSearchParams(path.split('?')[1] || '').get('month') || '';
+  let busy = false;
+  mode.onclick = () => {
+    panel.hidden = !panel.hidden;
+    mode.textContent = panel.hidden ? 'Cloud API · reminders & receipts' : '← Manual WhatsApp';
+    if (!panel.hidden) load();
+  };
+  async function load(action) {
+    if (busy) return;
+    busy = true;
+    const status = panel.querySelector('[role=status]') || panel;
+    status.textContent = 'Updating…';
+    try {
+      const data = await api(path, action ? {method:'POST',body:action} : {});
+      if (!data?.success) throw new Error(data?.error || 'Could not load WhatsApp settings.');
+      if (!data.enabled) {
+        panel.innerHTML = '<div class="wc-settings"><b>Cloud setup · Society '+Number(_societyDetail.society.id)+'</b><ul></ul><small>Restart the server after updating its environment. Manual WhatsApp is still available.</small><button class="btn btn-s">Check again</button></div>';
+        for (const instruction of data.setup || ['Ask the server administrator to enable WhatsApp for this society.']) {
+          const item = document.createElement('li');
+          item.textContent = instruction;
+          panel.querySelector('ul').append(item);
+        }
+        panel.querySelector('button').onclick = () => load();
+        return;
+      }
+      render(data,action);
+    } catch (error) { status.textContent = error.message; }
+    finally { busy=false; }
+  }
+
+  function render(data,action) {
+    const latest = m => data.history.find(h=>h.member_id===m.id && h.kind===m.kind);
+    const ids = data.members.filter(m=>m.consent && m.kind==='reminder' && !latest(m)).map(m=>m.id);
+    const names = new Map(data.members.map(m=>[m.id,m.name]));
+    const note = action ? (['bulk','send'].includes(action.type) ? data.queued+' queued. Refresh for delivery updates.' : 'Saved.') : '';
+    panel.innerHTML = `
+      <div class="wc-templates">
+        ${whatsappTemplateBadge('Reminder',data.templateStatus?.reminder)}
+        ${whatsappTemplateBadge('Payment receipt',data.templateStatus?.receipt)}
+      </div>
+      <div class="wc-settings">
+        <b>WhatsApp automation</b>
+        <small>Only record consent after the member agrees to reminders and receipts. Meta charges may apply. The manual message editor does not change approved templates.</small>
+        <div class="wc-row">
+          <label>Monthly reminder · 10 am IST
+            <select id="wcDay"><option value="0">Off</option>${Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join('')}</select>
+          </label>
+          <label><input type="checkbox" id="wcReceipt"> New payment receipts</label>
+          <button class="btn btn-s" id="wcSave">Save schedule</button>
+        </div>
+        <small>Applies to all months going forward. Receipts require a payment date. Members can reply STOP to opt out.</small>
+      </div>
+      <div class="wc-row"><div><b>Member notifications</b><small>Bulk reminders skip paid, pending approval and previously contacted members.</small></div>
+        <button class="btn btn-s" id="wcRefresh">Refresh</button>
+        <button class="btn btn-p" id="wcBulk" ${data.templateStatus?.reminder?.approved && ids.length?'':'disabled'}>Remind all eligible (${ids.length})</button>
+      </div>
+      <div role="status">${note}</div>
+      <details><summary>API history · ${data.history.length} attempts</summary>
+        ${data.history.map(h=>`<div class="wc-row"><div>${escHtml(names.get(h.member_id)||'Member')} · …${escHtml(h.suffix)} · ${escHtml(h.kind)} · ${fmtCur(h.amount)}
+          <small>${new Date(h.created_at).toLocaleString()}</small></div><b>${escHtml(h.status)} ${escHtml(h.error_code||'')}</b></div>`).join('')}
+      </details>
+      ${data.members.map((m,i)=>{
+        const last = latest(m);
+        const blocker = m.kind ? whatsappSendBlocker(data.templateStatus?.[m.kind],m.consent,last?.status) : '';
+        return `<div class="wc-row">
+          <div><b>${escHtml(m.name)}</b> · ${escHtml(m.unit)}
+            <small>${m.suffix?'…'+escHtml(m.suffix):'Add an Indian mobile number'} · ${m.kind?m.kind+' '+fmtCur(m.amount):m.missingDate?'Payment date missing':m.manual?'Manually confirmed':'No message due'}</small>
+            ${last?`<small>Attempt ${last.attempt} · ${escHtml(last.status)}</small>`:''}
+            ${blocker?`<small class="wc-blocker">${escHtml(blocker)}</small>`:''}
+          </div>
+          <button class="btn btn-s" data-consent="${i}" ${m.suffix?'':'disabled'}>${m.consent?'Revoke consent':'Record consent'}</button>
+          ${m.kind?`<button class="btn btn-p" data-send="${i}" ${blocker?'disabled title="'+escHtml(blocker)+'"':''}>${last?'Resend':'Send'} ${m.kind}</button>`:''}
+        </div>`;
+      }).join('')}`;
+    const find = selector => panel.querySelector(selector);
+    find('#wcDay').value = data.day;
+    find('#wcReceipt').checked = data.receipts;
+    find('#wcSave').onclick = async () => {
+      const day = Number(find('#wcDay').value), receipts = find('#wcReceipt').checked;
+      const plan = [day ? 'Reminders on day '+day+' at 10 am IST' : 'Monthly reminders off',
+        receipts ? 'automatic payment receipts on' : 'automatic receipts off'].join(', ');
+      if (await whatsappConfirm('Save WhatsApp schedule?',
+        '<strong>'+escHtml(plan)+'</strong> for the whole society.<br>Enabled messages may incur Meta charges.','Save schedule'))
+        load({type:'settings',day,receipts});
+    };
+    find('#wcRefresh').onclick = () => load();
+    find('#wcBulk').onclick = async () => {
+      if (await whatsappConfirm('Send reminders now?',
+        'Send <strong>'+ids.length+'</strong> approved reminder'+(ids.length===1?'':'s')+' through WhatsApp for '+escHtml(societyMonthLabel(month))+'.',
+        'Send '+ids.length)) load({type:'bulk',ids});
+    };
+    panel.querySelectorAll('[data-consent]').forEach(b=>b.onclick=async ()=>{
+      const m = data.members[b.dataset.consent];
+      const ok = m.consent
+        ? await whatsappConfirm('Revoke consent?','<strong>'+escHtml(m.name)+'</strong> will stop receiving WhatsApp reminders and receipts.','Revoke consent')
+        : await whatsappConfirm('Record WhatsApp consent','Has <strong>'+escHtml(m.name)+'</strong> agreed to receive WhatsApp reminders and receipts on the number ending <strong>…'+escHtml(m.suffix)+'</strong>?','Yes, they agreed');
+      if (ok) load({type:'consent',member_id:m.id,suffix:m.suffix,granted:!m.consent});
+    });
+    panel.querySelectorAll('[data-send]').forEach(b=>b.onclick=async ()=>{
+      const m = data.members[b.dataset.send], last = latest(m);
+      if (await whatsappConfirm((last?'Resend ':'Send ')+m.kind+'?',
+        (last?'Send another ':'Send a ')+escHtml(m.kind)+' for <strong>'+escHtml(fmtCur(m.amount))+'</strong> to <strong>'+escHtml(m.name)+'</strong> (…'+escHtml(m.suffix)+').',
+        last?'Resend':'Send'))
+        load({type:'send',member_id:m.id,kind:m.kind,amount:m.amount,previous:last?.id});
+    });
+  }
 }

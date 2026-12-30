@@ -41,6 +41,7 @@ test('Bank accounts, balance previews, history and deposits',async t=>{
     return aligned;
   }),true,'Bank page matches standard layout at '+width);
   assert.equal(await p.$$eval('.bk-card-actions button[onclick^="showBankTransferModal"]', buttons=>buttons.length),4);
+  assert.ok(await p.$eval('#bankCard_2 .bk-card-actions',row=>new Set([...row.children].map(b=>Math.round(b.getBoundingClientRect().top))).size===1),'card actions share one row at '+width);
   await p.click('#bankCard_3 button[onclick^="showBankTransferModal"]');
   assert.equal(await p.$eval('#bankTransferFrom',el=>el.value),'3');
   assert.notEqual(await p.$eval('#bankTransferTo',el=>el.value),'3');
@@ -76,6 +77,24 @@ test('Bank accounts, balance previews, history and deposits',async t=>{
   await check('import');
   await p.evaluate(()=>closeModal());
  }
+ // Balance is edited inline on the card: Escape cancels, a negative value is refused, Enter saves.
+ await p.evaluate(()=>toggleBankFixedDepositsPanel(false));
+ await p.evaluate(()=>{window.toasts=[];window.toast=(m,type)=>toasts.push([type,m]);window.loadBankAccounts=async()=>renderBankAccounts();});
+ await p.click('#bankBalWrap_2');
+ assert.equal(await p.$eval('#bankBalInput_2',el=>[el.value,document.activeElement===el].join()),'6700,true');
+ assert.equal(await p.$$eval('.bk-pop',els=>els.filter(el=>el.offsetParent).length),0,'no dialog opens');
+ await p.keyboard.press('Escape');
+ assert.equal(await p.$('#bankBalInput_2'),null);
+ await p.click('#bankBalWrap_2');
+ await p.$eval('#bankBalInput_2',el=>{el.value='-5';});
+ await p.keyboard.press('Enter');
+ assert.deepEqual(await p.evaluate(()=>toasts.at(-1)),['warning','Enter a balance of 0 or more']);
+ await p.$eval('#bankBalInput_2',el=>{el.value='';});
+ await p.type('#bankBalInput_2','7250.5');
+ await p.keyboard.press('Enter');
+ await p.waitForFunction(()=>request.opts?.method==='PATCH');
+ assert.deepEqual(await p.evaluate(()=>[request.url,request.opts.body]),['/api/banks/2/balance',{balance:7250.5}]);
+ await p.waitForFunction(()=>!document.getElementById('bankBalInput_2'));
  await p.evaluate(()=>showBankAddAmount(1));
  await p.click('#bkDirection button:last-child');
  await p.click('#bkQuick button');

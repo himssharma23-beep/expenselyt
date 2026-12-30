@@ -138,6 +138,19 @@
 #modalContent.sf-reminders {max-width:900px}
 .sf-reminders .modal-head svg,.sf-reminders #waNext,.sf-reminders .wa-send {background:#23a958;color:white}
 .sf-reminders .modal-body {padding:0}
+.wa-mode {padding:12px 16px;border-bottom:1px solid #dce9e0}
+.sf-reminders .wa-mode button {font-size:12px;color:#1b6042}
+.sf-reminders:has(#waCloud:not([hidden])) :is(.wa-columns,#waNext,#waRemaining){display:none!important}
+#waCloud {padding:14px 18px;font-size:13px;color:#254032;overflow-wrap:anywhere}
+#waCloud .wc-row {display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:10px 0;border-bottom:1px solid #e0eee6}
+#waCloud .wc-row>div {flex:1 1 155px}
+#waCloud small {display:block;font-size:12px;color:#536c60}
+#waCloud .wc-settings {border-radius:14px;background:#eff7f2;padding:12px}
+#waCloud .btn {width:auto;min-height:36px;font-size:12px;padding:8px 10px}
+#waCloud summary {padding:8px 0;color:#166044;font-weight:600;cursor:pointer}
+#waCloud select {padding:7px;background:white;border:1px solid #d5e5dc;border-radius:8px}
+#waCloud label {display:flex;align-items:center;gap:6px}
+#waCloud [role=status] {margin:6px 0;font-weight:600}
 .wa-columns {display:grid;grid-template-columns:49% 51%}
 .wa-columns section {padding:20px;min-width:0}
 .wa-columns section+section {background:white;border-left:1px solid #edf1ee}
@@ -203,3 +216,9 @@
 .sf-history .recorded,.sf-history button {color:#176440}
 .sf-history button {border:0;background:none;font-weight:600;padding:6px 0}
 .sf-current {margin-top:6px;padding:8px 10px;border-radius:8px;background:#edf6f0;color:#174830}
+
+#waCloud .wc-templates {display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#waCloud .wc-template {display:grid;gap:3px;flex:1 1 230px;min-width:0;overflow-wrap:anywhere;background:#fff3df;color:#86440c;padding:10px 12px;border-radius:12px;font-size:13px}
+#waCloud .wc-template.ready {background:#e7f5ed;color:#20573c}
+#waCloud .wc-template.blocked {background:#fde8e6;color:#9b2a1f}
+#waCloud small.wc-blocker {color:#9a5a12;font-weight:600}

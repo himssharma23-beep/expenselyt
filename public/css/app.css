@@ -4788,6 +4788,12 @@ tfoot td { padding:10px 14px; border-top:2px solid var(--border); background:var
 .confirm-btn-yes:hover, .confirm-btn-no:hover { opacity: .88; transform: translateY(-1px); }
 .confirm-btn-yes { background: var(--em, #1A6B4A); color: #fff; }
 .confirm-btn-no  { background: var(--bg-alt, #F5F7FA); color: var(--t2, #64748B); border: 1px solid var(--border, #E2E8F0); }
+.confirm-btn-yes:focus-visible, .confirm-btn-no:focus-visible { outline: 3px solid rgba(26,107,74,.35); outline-offset: 2px; }
+.confirm-title { font-size: 18px; font-weight: 700; color: var(--t1, #1A1F2E); margin-bottom: 8px; }
+.confirm-title + .confirm-msg { font-weight: 400; color: var(--t2, #475569); }
+.confirm-msg strong { color: var(--t1, #1A1F2E); }
+.confirm-whatsapp .confirm-icon { background: #e3f6ea; color: #1f9d55; font-size: 28px; }
+.confirm-whatsapp .confirm-btn-yes { background: #1f9d55; }
 
 /* Responsive */
 @media(max-width:768px) {

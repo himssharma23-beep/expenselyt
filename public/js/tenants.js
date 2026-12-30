@@ -1287,13 +1287,16 @@ function openTenantDrafts(tenantId=0,invoiceId=0) {
   const month=bills.find(i=>Number(i.id)===invoiceId)?.invoice_month || (months.includes(tenantCurrentMonthKey())?tenantCurrentMonthKey():months[0]);
   const opened=new Set();
   tenantDialog('Send on WhatsApp',`<div id="tn-compose">
+    <button class="btn btn-s" id="tn-cloud-mode">Cloud API · PDF delivery & automation</button>
+    <section id="waCloud" hidden></section><div id="tn-manual">
     <div class="tn-line"><select class="fi" aria-label="Billing month">${months.map(m=>`<option value="${escHtml(m)}" ${m===month?'selected':''}>${escHtml(tenantMonthLabel(m))}</option>`).join('')}</select>
     ${[['Bill','Reminder','Receipt'],['All','Pending','Paid']].map(values=>`<div class="tn-segment">${values.map((v,i)=>`<button aria-pressed="${!i}">${v}</button>`).join('')}</div>`).join('')}</div>
     <div id="tn-recipients"></div>
     <p>Review the draft and press Send in WhatsApp. Without a valid number, choose the contact there.</p>
-    </div><div class="fa"><button class="btn btn-s" onclick="closeModal()">Done</button></div>`);
+    </div></div><div class="fa"><button class="btn btn-s" onclick="closeModal()">Done</button></div>`);
   const root=document.getElementById('tn-compose');
   const select=root.querySelector('select');
+  tenantCloudPanel(root,building.id,tenantId,select);
   const list=root.querySelector('#tn-recipients');
   function render(){
     const [kind,status]=[...root.querySelectorAll('[aria-pressed=true]')].map(b=>b.textContent);
@@ -1590,7 +1593,7 @@ function renderTenantsPage() {
   const stats=tenantInvoiceSummary.stats(rows);
   const badges={tenants:active.length,invoices:rows.length};
   const tabs=[['overview','Overview'],['tenants','Tenants'],['invoices','Invoices'],['inverters','Inverters'],['reports','Reports']]
-    .map(([key,label])=>`<button class="tenant-ledger-tab ${_tenantPageTab===key?'active':''}" data-tenant-tab="${key}">${label} <span>${badges[key]??'·'}</span></button>`).join('');
+    .map(([key,label])=>`<button type="button" class="tenant-ledger-tab" aria-pressed="${_tenantPageTab===key}" data-tenant-tab="${key}">${label}${badges[key]?`<b>${badges[key]}</b>`:''}</button>`).join('');
   const metrics=[
     ['Rooms',selectedRooms.length,`${occupied} occupied · ${selectedRooms.length-occupied} vacant`],
     ['Monthly rent',fmtCur(rent),active.length+' active tenants'],
@@ -1630,12 +1633,11 @@ function renderTenantsPage() {
       </div>
       <div class="tn-stats">${metrics.map(([label,value,hint])=>`<div><b>${label}</b><strong>${value}</strong><small>${hint}</small></div>`).join('')}</div>
     </div>
-    <div class="tenant-ledger-tab-set">${tabs}</div>
-    <div class="tenant-ledger-section-shell">${content}</div>`}
+    <div class="tn-tabpanel"><nav class="tenant-ledger-tab-set" aria-label="Tenant sections">${tabs}</nav><div class="tenant-ledger-section-shell">${content}</div></div>`}
     </div>`;
   if(main.querySelector('.tn-records'))filterTenantRows();
   const rail=main.querySelector('.tenant-ledger-tab-set');
-  if(rail && rail.scrollWidth>rail.clientWidth)rail.scrollLeft=rail.querySelector('.active').offsetLeft-rail.offsetLeft;
+  if(rail && rail.scrollWidth>rail.clientWidth)rail.scrollLeft=rail.querySelector('[aria-pressed=true]').offsetLeft-rail.offsetLeft;
   bindTenantsPageInteractions(main);
   if (_tenantPageTab === 'inverters' && selectedBuilding) showTenantInverterMeters(selectedBuilding.id);
 }
@@ -3277,8 +3279,8 @@ async function showTenantInverterMeters(buildingId) {
     if (!result?.success) throw new Error(result?.error || 'Could not load inverter meters');
     if (!panel.isConnected) return;
     const meters = result.meters || [];
-    const badge=document.querySelector('[data-tenant-tab="inverters"] span');
-    if(badge)badge.textContent=meters.length;
+    const tabBtn=document.querySelector('[data-tenant-tab="inverters"]');
+    if(tabBtn){tabBtn.querySelector('b')?.remove();if(meters.length)tabBtn.insertAdjacentHTML('beforeend',`<b>${meters.length}</b>`);}
     const month = tenantDefaultStartDate().slice(0, 7);
     const monthLabel = tenantMonthLabel(month);
     const units = Math.round(meters.reduce((sum, meter) => sum + Number(meter.monthly_units?.[month] || 0), 0) * 100) / 100;
@@ -3374,3 +3376,119 @@ function previewTenantInverterUnits(meterId) {
   output.textContent = `${current} - ${previous} = ${units} units used. ${month ? `${month} total after saving: ${Math.round((saved + units) * 100) / 100} units.` : 'Choose a reading date.'}`;
 }
 window.previewTenantInverterUnits = previewTenantInverterUnits;
+
+function tenantCloudPanel(root,buildingId,tenantId,manualMonth) {
+  const panel=root.querySelector('#waCloud'), mode=root.querySelector('#tn-cloud-mode');
+  const manual=root.querySelector('#tn-manual');
+  const labels={invoice:'Invoice PDF',receipt:'Payment receipt',reminder:'Balance reminder'};
+  let month,kind,busy=false;
+  mode.onclick=()=>{
+    manual.hidden=!manual.hidden;
+    panel.hidden=!manual.hidden;
+    mode.textContent=manual.hidden?'← Manual WhatsApp':'Cloud API · PDF delivery & automation';
+    if (manual.hidden) { month=manualMonth.value||tenantCurrentMonthKey(); load(); }
+  };
+  async function load(action) {
+    if (busy) return;
+    busy=true;
+    mode.disabled=true;
+    const status=panel.querySelector('[role=status]')||panel;
+    status.textContent='Loading…';
+    panel.inert=true;
+    try {
+      const result=await api('/api/tenants/buildings/'+buildingId+'/whatsapp-cloud?month='+month,
+        action?{method:'POST',body:action}:{});
+      if (!result?.success) throw new Error(result?.error||'Unable to load WhatsApp history.');
+      if (!result.enabled) {
+        panel.textContent='Cloud delivery is disabled for building '+buildingId+'. Enable the approved tenant templates on the server first.';
+        return;
+      }
+      if (!result.kinds.includes(kind)) kind=result.kinds[0];
+      render(result,action);
+    } catch (error) {
+      panel.textContent=error.message+' ';
+      const retry=document.createElement('button');
+      retry.className='btn btn-s'; retry.textContent='Refresh'; retry.onclick=()=>load();
+      panel.append(retry);
+    } finally { busy=false; mode.disabled=false; panel.inert=false; }
+  }
+  function render(data,action) {
+    const rows=data.rows.filter(r=>!tenantId||String(r.id)===String(tenantId));
+    const history=data.history.filter(h=>!tenantId||String(h.tenant_id)===String(tenantId));
+    const last=r=>history.find(h=>h.invoice_id===r.invoice_id && h.kind===kind &&
+      (kind!=='receipt'||Number(h.amount)===r.amounts.receipt));
+    const ids=rows.filter(r=>r.consent && r.amounts[kind]!=null && !last(r)).map(r=>r.invoice_id);
+    const note=!action?'':action.type==='send'||action.type==='bulk'?data.queued+' queued. Refresh to check delivery.':'Saved.';
+    panel.innerHTML=`
+      <div class="wc-row">
+        <input type="month" aria-label="Cloud billing month" value="${month}" class="fi">
+        <select aria-label="Template">${data.kinds.map(k=>`<option value="${k}" ${kind===k?'selected':''}>${labels[k]}</option>`).join('')}</select>
+        <button class="btn btn-s" id="tw-refresh">Refresh</button>
+      </div>
+      <div class="wc-templates">${whatsappTemplateBadge(labels[kind],data.templateStatus?.[kind])}</div>
+      <details class="wc-settings"><summary>Building automation</summary>
+        <small>Only tenants with recorded consent receive messages. Meta charges may apply.</small>
+        <div class="wc-row">
+          <label><input type="checkbox" id="tw-issue"> Newly issued invoice PDFs</label>
+          <label><input type="checkbox" id="tw-paid"> Payment receipts</label>
+          <label>Reminder day · 10 am IST <select id="tw-day"><option value="0">Off</option>
+            ${Array.from({length:28},(_,i)=>'<option>'+(i+1)+'</option>').join('')}</select></label>
+          <button class="btn btn-s" id="tw-save">Save schedule</button>
+        </div>
+      </details>
+      <div role="status">${note}</div>
+      <small>Record consent only after the tenant agrees. Reply STOP to opt out. Bulk delivery skips previous attempts.</small>
+      <div class="wc-row"><div><b>${labels[kind]}</b></div>
+        <button class="btn btn-p" id="tw-bulk" ${data.templateStatus?.[kind]?.approved && ids.length?'':'disabled'}>Send eligible (${ids.length})</button></div>
+      <details><summary>History · ${history.length} attempts</summary>
+      ${history.map(h=>`<div class="wc-row"><div>${escHtml(rows.find(r=>r.id===h.tenant_id)?.name||'Tenant')} · …${escHtml(h.suffix)}
+        <small>${labels[h.kind]} · ${fmtCur(h.amount)} · ${new Date(h.created_at).toLocaleString()}</small></div>
+        <b>${escHtml(h.status)} ${escHtml(h.error_code||'')}</b></div>`).join('')}</details>
+      ${rows.map((r,i)=>{
+        const prev=last(r), due=r.amounts[kind]!=null;
+        const blocker=due?whatsappSendBlocker(data.templateStatus?.[kind],r.consent,prev?.status):'';
+        return `<div class="wc-row"><div><b>${escHtml(r.name)}</b> · ${escHtml(r.unit)}
+          <small>…${escHtml(r.suffix)} · ${due?fmtCur(r.amounts[kind]):escHtml(r.reason||'No matching balance')}</small>
+          ${prev?`<small>Attempt ${prev.attempt} · ${escHtml(prev.status)}</small>`:''}
+          ${blocker?`<small class="wc-blocker">${escHtml(blocker)}</small>`:''}</div>
+          <button class="btn btn-s" data-allow="${i}" ${r.suffix?'':'disabled'}>${r.consent?'Revoke consent':'Record consent'}</button>
+          <button class="btn btn-p" data-deliver="${i}" ${!due||blocker?'disabled':''} ${blocker?'title="'+escHtml(blocker)+'"':''}>${prev?'Resend':'Send'}</button></div>`;
+      }).join('')||'No active tenants.'}`;
+    const find=q=>panel.querySelector(q);
+    find('input[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;load();}else e.target.value=month;};
+    find('select').onchange=e=>{kind=e.target.value;render(data);};
+    find('#tw-refresh').onclick=()=>load();
+    const issue=find('#tw-issue'),paid=find('#tw-paid'),day=find('#tw-day');
+    issue.disabled=!data.kinds.includes('invoice'); issue.checked=!issue.disabled && data.invoices;
+    paid.disabled=!data.kinds.includes('receipt'); paid.checked=!paid.disabled && data.receipts;
+    day.disabled=!data.kinds.includes('reminder'); day.value=day.disabled?0:data.day;
+    find('#tw-save').onclick=async ()=>{
+      const plan=[issue.checked&&'new invoice PDFs',paid.checked&&'payment receipts',
+        Number(day.value)&&'reminders on day '+day.value+' at 10 am IST'].filter(Boolean);
+      if(await whatsappConfirm('Save building automation?',
+        (plan.length?'Automatic <strong>'+escHtml(plan.join(', '))+'</strong>':'<strong>All automatic messages off</strong>')+
+        ' for every tenant in this building.<br>Enabled messages may incur Meta charges.','Save schedule'))
+        load({type:'settings',invoices:issue.checked,receipts:paid.checked,day:Number(day.value)});
+    };
+    find('#tw-bulk').onclick=async ()=>{
+      if(await whatsappConfirm('Send '+labels[kind].toLowerCase()+'s now?',
+        'Send <strong>'+escHtml(labels[kind])+'</strong> through WhatsApp to <strong>'+ids.length+'</strong> eligible tenant'+(ids.length===1?'':'s')+' for '+escHtml(tenantMonthLabel(month))+'.',
+        'Send '+ids.length))
+        load({type:'bulk',kind,ids});
+    };
+    panel.querySelectorAll('[data-allow]').forEach(b=>b.onclick=async ()=>{
+      const r=rows[b.dataset.allow];
+      const ok=r.consent
+        ? await whatsappConfirm('Revoke consent?','<strong>'+escHtml(r.name)+'</strong> will stop receiving WhatsApp invoices, reminders and receipts.','Revoke consent')
+        : await whatsappConfirm('Record WhatsApp consent','Has <strong>'+escHtml(r.name)+'</strong> agreed to receive WhatsApp invoices, reminders and receipts on the number ending <strong>…'+escHtml(r.suffix)+'</strong>?','Yes, they agreed');
+      if(ok) load({type:'consent',tenant_id:r.id,suffix:r.suffix,granted:!r.consent});
+    });
+    panel.querySelectorAll('[data-deliver]').forEach(b=>b.onclick=async ()=>{
+      const r=rows[b.dataset.deliver], prev=last(r);
+      if(await whatsappConfirm((prev?'Resend ':'Send ')+labels[kind].toLowerCase()+'?',
+        escHtml(labels[kind])+' for '+escHtml(tenantMonthLabel(month))+' · <strong>'+escHtml(fmtCur(r.amounts[kind]))+'</strong><br>To <strong>'+escHtml(r.name)+'</strong> (…'+escHtml(r.suffix)+')',
+        prev?'Resend':'Send'))
+        load({type:'send',kind,tenant_id:r.id,invoice_id:r.invoice_id,amount:r.amounts[kind],previous:prev?.id});
+    });
+  }
+}

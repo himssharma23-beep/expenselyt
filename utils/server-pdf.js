@@ -145,7 +145,7 @@ async function generatePdfViaPuppeteer(html, pdfPath, browserPath = '') {
     const page = await browser.newPage();
     await page.setContent(String(html || ''), { waitUntil: ['domcontentloaded', 'networkidle0'] });
     await page.emulateMediaType('screen');
-    await page.pdf({
+    return await page.pdf({
       path: pdfPath,
       format: 'A4',
       printBackground: true,
@@ -242,6 +242,7 @@ async function generatePdfFileFromHtml(html, fileNameBase = 'report') {
 }
 
 module.exports = {
+  renderPrivatePdf: html => generatePdfViaPuppeteer(html, undefined, findBrowserExecutable()),
   generatePdfFileFromHtml,
   getPdfServerStatus,
   sanitizeBaseName,

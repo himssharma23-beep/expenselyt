@@ -3577,7 +3577,11 @@
         <div class="ls-actions">
           ${id>0?`<button class="ls-icon" aria-label="Voice split" title="Voice split" onclick="liveSplitOpenVoiceForFriend(${id})">${splitIcon('mic')}</button>`:''}
           ${nudge?`<button class="ls-icon" aria-label="${nudgeLabel}" title="${escHtml(access.can_use?nudgeLabel:access.message||'Nudge limit reached')}" ${!access.can_use||state.friendNudgeBusy.has(id)?'disabled':''} onclick="liveSplitSendNudge(${id})">${splitIcon('bell')}</button>`:''}
-          ${side!=='settled' && (!target || target!==Number(window._currentUser?.id))?`<a class="ls-whatsapp" aria-label="WhatsApp reminder for ${name}" title="WhatsApp reminder" href="https://wa.me/?text=${encodeURIComponent(balanceReminder(row.name,amount))}" target="_blank" rel="noopener noreferrer">${splitIcon('whatsapp')}</a>`:''}
+          ${side!=='settled' && (!target || target!==Number(window._currentUser?.id))
+            ? (side==='get'||side==='owe') && id>0 && state.waCloud?.available
+              ? `<button type="button" class="ls-whatsapp" aria-label="${side==='owe'?'WhatsApp message to':'WhatsApp reminder for'} ${name}" title="${side==='owe'?'Tell them on WhatsApp':'WhatsApp reminder'}" onclick="liveSplitOpenWhatsApp(${id})">${splitIcon('whatsapp')}</button>`
+              : `<a class="ls-whatsapp" aria-label="WhatsApp reminder for ${name}" title="WhatsApp reminder" href="https://wa.me/?text=${encodeURIComponent(balanceReminder(row.name,amount))}" target="_blank" rel="noopener noreferrer">${splitIcon('whatsapp')}</a>`
+            : ''}
           ${id>0 && side!=='settled'?`<button class="ls-primary" onclick="liveSplitOpenSettle(${id})">Settle</button>`:''}
           ${splitMenu('Actions for '+row.name,`
             ${id>0?`<button onclick="liveSplitOpenCreateForFriend(${id})">Add split with ${name}</button>`:''}
@@ -3638,8 +3642,100 @@
     const modal=document.getElementById('modalContent');
     if(!modal) return;
     modal.classList.add('ls-pop');
-    const icon=/^Nudge/.test(title)?'bell':/settle/i.test(title)?'wallet':/trip|bill/i.test(title)?'trip':/add|new/i.test(title)?'add':'list';
+    const icon=/whatsapp/i.test(title)?'whatsapp':/^Nudge/.test(title)?'bell':/settle/i.test(title)?'wallet':/trip|bill/i.test(title)?'trip':/add|new/i.test(title)?'add':'list';
     modal.querySelector('.modal-head h3')?.insertAdjacentHTML('beforebegin','<span class="ls-mark">'+splitIcon(icon)+'</span>');
+  }
+
+  // WhatsApp Cloud API message about a balance: a reminder when the friend owes you, a notice when you owe them.
+  // The server decides the direction, amount, recipient and limits.
+  async function openWhatsAppReminder(friendId, action = null) {
+    const id = Number(friendId || 0);
+    if (!(id > 0)) return;
+    const row = buildVisibleLiveSplitRows().find(item => Number(resolveFriendIdForRow(item) || 0) === id) || null;
+    const currency = state.currency || window._currentUser?.currency_code || 'INR';
+    const path = '/api/live-split/friends/' + id + '/whatsapp';
+    if (!action) splitPopup('WhatsApp message', '<section id="waCloud" class="ls-wa" aria-live="polite"><p>Loading…</p></section>');
+    const box = () => document.getElementById('waCloud');
+    if (box()) box().inert = true;
+    const data = await liveSplitApi(action ? path : path + '?currency=' + encodeURIComponent(currency),
+      action ? { method:'POST', body:{ ...action, currency } } : {});
+    const el = box();
+    if (!el) return;
+    el.inert = false;
+    const manual = row ? balanceReminder(row.name, n(row.amount)) : '';
+    const manualLink = manual ? `<a class="btn btn-s" href="https://wa.me/?text=${encodeURIComponent(manual)}" target="_blank" rel="noopener noreferrer">Open WhatsApp instead</a>` : '';
+    if (!data?.success || !data.available) {
+      el.innerHTML = `<p role="alert">${escHtml(data?.error || data?.reason || 'WhatsApp reminders are unavailable.')}</p>
+        <div class="modal-foot"><button class="btn btn-s" onclick="closeModal()">Close</button>${manualLink}</div>`;
+      if (action && data?.error) toast(data.error, 'error');
+      if (data?.success === false && action) openWhatsAppReminder(id);
+      return;
+    }
+    const owe = data.kind === 'owe';
+    if (data.sent) {
+      const status = data.sent.status;
+      if (status === 'accepted') toast((owe ? 'WhatsApp message sent to ' : 'WhatsApp reminder sent to ') + data.friend.name + '.', 'success');
+      else if (status === 'failed') toast('WhatsApp did not accept the message' + (data.sent.error_code ? ' (error ' + data.sent.error_code + ')' : '') + '.', 'error');
+      else toast('Delivery is uncertain. Check the history before sending again.', 'warning');
+    } else if (action?.type === 'contact') toast(action.remove ? 'WhatsApp number removed.' : 'WhatsApp number saved.', 'success');
+    const b = data.balance, r = data.recipient, a = data.access;
+    const where = !r ? '' : r.source === 'linked'
+      ? 'Sends to their own WhatsApp number. They allowed Live Split messages from friends in their profile.'
+      : 'Sends to the number ending …' + r.suffix + ' that you saved with their consent.';
+    const contactForm = `<div class="wc-settings ls-wa-contact">
+        <b>${data.contact ? 'Change their WhatsApp number' : 'Add their WhatsApp number'}</b>
+        <div class="wc-row">
+          <input class="fi" id="lsWaPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+91 98765 43210" aria-label="Friend's WhatsApp number">
+          <button class="btn btn-s" id="lsWaSave">Save number</button>
+        </div>
+        <label><input type="checkbox" id="lsWaConsent"> ${escHtml(data.friend.name)} agreed to receive Live Split balance messages from me on WhatsApp.</label>
+        <small>Add + and the country code for numbers outside India. Only the last 4 digits are shown later.</small>
+        ${data.friend.linked && !data.linked_opted_in ? '<small>Or ask them to turn on <b>Allow Live Split reminders from friends</b> in their profile. Their own number is then used and never shown to you.</small>' : ''}
+      </div>`;
+    el.innerHTML = `
+      <div class="ls-wa-summary">
+        <strong>${escHtml(data.friend.name)}</strong>
+        <span>${b.owes_you ? 'owes you <b>' + escHtml(b.label) + '</b>' : b.you_owe ? 'you owe <b>' + escHtml(b.label) + '</b>' : 'all settled in ' + escHtml(b.currency)}</span>
+      </div>
+      <div class="wc-templates">${whatsappTemplateBadge(owe ? 'I owe you template' : 'Reminder template', data.template || data.templateStatus?.reminder)}</div>
+      ${owe ? '<p class="ls-wa-where">Lets them know you owe this amount and will settle it.</p>' : ''}
+      ${where ? `<p class="ls-wa-where">${escHtml(where)}</p>` : ''}
+      ${data.contact ? `<div class="wc-row"><div>Saved number …${escHtml(data.contact.suffix)}
+        ${r?.source === 'linked' ? '<small>Used only if they turn off their own setting.</small>' : ''}</div>
+        <button class="btn btn-s" id="lsWaRemove">Remove</button></div>` : ''}
+      ${r?.source === 'contact' ? `<details><summary>Change number</summary>${contactForm}</details>` : r ? '' : contactForm}
+      <p class="ls-wa-quota">${escHtml(a.enabled && a.same_friend_daily_limit !== -1
+        ? String(a.message || '').replace(/\.$/, '') + ' · ' + a.same_friend_daily_limit + ' per friend per day' : a.message || '')}</p>
+      ${data.blocker ? `<small class="wc-blocker">${escHtml(data.blocker)}</small>` : ''}
+      ${data.history.length ? `<details><summary>History · ${data.history.length}</summary>${data.history.map(h => `<div class="wc-row"><div>${escHtml(formatLiveSplitMoney(h.amount, h.currency))} · ${h.kind === 'owe' ? 'I owe you' : 'reminder'}
+        <small>${escHtml(new Date(h.created_at).toLocaleString())} · ${h.source === 'linked' ? 'their number' : 'saved number'}</small></div>
+        <b>${escHtml(h.status)} ${escHtml(h.error_code || '')}</b></div>`).join('')}</details>` : ''}
+      <div class="modal-foot">
+        <button class="btn btn-s" onclick="closeModal()">Close</button>
+        ${manualLink}
+        <button class="btn btn-p" id="lsWaSend" ${data.blocker ? 'disabled title="' + escHtml(data.blocker) + '"' : ''}>Send · ${escHtml(b.label)}</button>
+      </div>`;
+    const find = q => el.querySelector(q);
+    find('#lsWaSend').onclick = async () => {
+      const sure = owe
+        ? await whatsappConfirm('Send WhatsApp message?',
+          'Tell <strong>' + escHtml(data.friend.name) + '</strong> that you owe them <strong>' + escHtml(b.label) + '</strong>.<br>This uses 1 of your WhatsApp messages.', 'Send message')
+        : await whatsappConfirm('Send WhatsApp reminder?',
+          'Remind <strong>' + escHtml(data.friend.name) + '</strong> that they owe you <strong>' + escHtml(b.label) + '</strong>.<br>This uses 1 of your WhatsApp reminders.', 'Send reminder');
+      if (sure) openWhatsAppReminder(id, { type:'send', amount:b.amount, kind:data.kind });
+    };
+    const save = find('#lsWaSave');
+    if (save) save.onclick = () => {
+      const phone = find('#lsWaPhone').value.trim();
+      if (!phone) return toast('Enter their WhatsApp number.', 'warning');
+      if (!find('#lsWaConsent').checked) return toast('Confirm that your friend agreed to WhatsApp messages.', 'warning');
+      openWhatsAppReminder(id, { type:'contact', phone, consent:true });
+    };
+    const remove = find('#lsWaRemove');
+    if (remove) remove.onclick = async () => {
+      if (await whatsappConfirm('Remove saved number?', 'Stop sending WhatsApp messages to …' + escHtml(data.contact.suffix) + ' for <strong>' + escHtml(data.friend.name) + '</strong>.', 'Remove number'))
+        openWhatsAppReminder(id, { type:'contact', remove:true });
+    };
   }
 
   function settlementPreview() {
@@ -4242,9 +4338,19 @@
     try {
       await fetchData();
       renderMain();
+      loadWhatsAppCloudStatus();
     } catch (error) {
       main.innerHTML = `<div class="tab-content"><div class="section-card" style="padding:24px;color:var(--red)">${escHtml(error?.message || 'Could not load live split')}</div></div>`;
     }
+  }
+
+  // Cloud API reminders appear only when the server and the user's plan allow them.
+  async function loadWhatsAppCloudStatus() {
+    const result = await api('/api/live-split/whatsapp');
+    const before = !!state.waCloud?.available;
+    state.waCloud = result?.success ? result : null;
+    // Re-render only while the Live Split friend list is still on screen.
+    if (!!state.waCloud?.available !== before && document.querySelector('#main .ls-friends')) renderMain();
   }
 
   function toggleParticipant(id) {
@@ -7932,6 +8038,7 @@ function paymentManagerPreview(people, mode) {
   };
   window.liveSplitDeleteFriend = deleteLiveSplitFriend;
   window.liveSplitSendNudge = sendLiveSplitNudge;
+  window.liveSplitOpenWhatsApp = id => openWhatsAppReminder(id);
   window.liveSplitOpenSettle = openSettleModal;
   window.liveSplitOpenCreateForFriend = openCreateForFriend;
   window.liveSplitOpenVoiceForFriend = openVoiceSplitForFriend;

@@ -21,6 +21,13 @@ const filesToCheck = [
   'public/js/live-split.js',
   'utils/society-mobile-pdf.js',
   'utils/society-bank-details.js',
+  'utils/society-whatsapp.js',
+  'utils/whatsapp-cloud.js',
+  'utils/whatsapp-templates.js',
+  'utils/tenant-whatsapp.js',
+  'utils/live-split-whatsapp.js',
+  'public/js/society-reminders.js',
+  'routes/whatsapp-verification.js',
   'utils/shared-pdf-html.js',
   'public/js/trip-detail-model.js',
   'public/js/own-trip-detail.js',
@@ -49,6 +56,7 @@ const filesToCheck = [
   'db/postgres-billing.js',
   'db/postgres-finance.js',
   'public/js/app.js',
+  'public/js/credit-cards.js',
   'public/js/pdf.js',
 ];
 

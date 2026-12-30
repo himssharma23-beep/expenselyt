@@ -1688,6 +1688,7 @@ function showProfileSettings() {
       <label class="fl">Profile Picture URL<input class="fi" id="pfAvatar" value="${escHtml(_currentUser.avatar_url || '')}" placeholder="https://..."></label>
       <label class="fl full">Upload Profile Picture<input class="fi" id="pfPhoto" type="file" accept="image/*"></label>
     </div>
+    <div id="pfWhatsAppOptIn" hidden></div>
     <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:6px">
       <div style="font-size:12px;font-weight:600;color:var(--t2);margin-bottom:10px">CHANGE PASSWORD</div>
       <div class="fg">
@@ -1723,7 +1724,48 @@ function showProfileSettings() {
     </div>`);
   const body = document.querySelector('#modalContent .modal-body');
   if (body) body.insertAdjacentHTML('beforeend', formatAuditMeta(_currentUser));
-  setTimeout(() => { loadActiveLoginSessions(); }, 0);
+  setTimeout(() => { loadActiveLoginSessions(); loadProfileWhatsAppOptIn(); }, 0);
+}
+
+// Linked friends can remind this user through WhatsApp only after this opt-in. Uses the saved profile number.
+async function loadProfileWhatsAppOptIn(next) {
+  const slot = document.getElementById('pfWhatsAppOptIn');
+  if (!slot) return;
+  let data = next;
+  if (!data) {
+    try { data = await api('/api/live-split/whatsapp'); } catch (_) { return; }
+  }
+  if (!data?.success || !data.server) { slot.hidden = true; return; }
+  const o = data.optin || {};
+  const note = !o.mobile_valid ? 'Save a valid mobile number above first.'
+    : o.mobile_changed ? 'Your number changed since you allowed this. Turn it on again to use …' + o.mobile_suffix + '.'
+    : o.opted_in ? 'Friends can send Live Split reminders and balance updates to …' + o.mobile_suffix + '. Reply STOP in WhatsApp to turn this off.'
+    : 'Friends who are linked to you in Live Split can send balance reminders and updates to …' + o.mobile_suffix + '. Your number is never shown to them.';
+  slot.hidden = false;
+  slot.innerHTML = `<div style="border-top:1px solid var(--border);padding-top:14px;margin-top:6px">
+    <div style="font-size:12px;font-weight:600;color:var(--t2);margin-bottom:10px">WHATSAPP</div>
+    <label style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:#fff">
+      <div style="min-width:0">
+        <div style="font-weight:700;color:var(--t1)">Allow Live Split reminders from friends</div>
+        <div style="font-size:12px;color:var(--t3);margin-top:4px">${escHtml(note)}</div>
+      </div>
+      <input id="pfWhatsAppOptInToggle" type="checkbox" ${o.opted_in ? 'checked' : ''} ${o.mobile_valid ? '' : 'disabled'} style="width:18px;height:18px;accent-color:var(--green);margin-top:2px">
+    </label>
+  </div>`;
+  const toggle = document.getElementById('pfWhatsAppOptInToggle');
+  toggle.onchange = async () => {
+    const enabled = toggle.checked;
+    toggle.disabled = true;
+    const result = await api('/api/live-split/whatsapp', { method: 'POST', body: { enabled } });
+    if (!result?.success) {
+      toggle.checked = !enabled;
+      toggle.disabled = false;
+      toast(result?.error || 'Could not update WhatsApp reminders.', 'error');
+      return;
+    }
+    toast(enabled ? 'Friends can now send you WhatsApp reminders.' : 'WhatsApp reminders from friends turned off.', 'success');
+    loadProfileWhatsAppOptIn(result);
+  };
 }
 
 function formatAuditMeta(user) {
@@ -1925,7 +1967,7 @@ function ensureTenantsScript() {
       return;
     }
     const script = document.createElement('script');
-    script.src = '/js/tenants.js?v=20261229actions';
+    script.src = '/js/tenants.js?v=20261229tabs';
     script.async = false;
     script.dataset.appScript = 'tenants';
     script.onload = () => resolve();
@@ -2474,7 +2516,7 @@ async function loadExpenses() {
             <button onclick="showExpenseForm()">＋ Add expense</button>
           </div>
         </div>
-        <div class="ex-chart">${monthly.map((v,i)=>`<button class="${i===f.month?'active':''}" title="${MONTHS[i]} · ${fmtCur(v)}" aria-label="${MONTHS[i]} ${fmtCur(v)}" onclick="${monthAction(i===f.month?'null':i)}"><i style="height:${Math.max(4,v/maxM*50)}px"></i>${MONTHS[i][0]}</button>`).join('')}</div>
+        <div class="ex-chart">${monthly.map((v,i)=>`<button class="${i===f.month?'active':''}" title="${MONTHS[i]} · ${fmtCur(v)}" aria-label="${MONTHS[i]} ${fmtCur(v)}" onclick="${monthAction(i===f.month?'null':i)}"><i style="height:${Math.max(3,v/maxM*28)}px"></i>${MONTHS[i][0]}</button>`).join('')}</div>
         <div class="ex-bottom"><span>Fair <b>${fmtCur(spent-extra)}</b></span><span>Extra <b>${fmtCur(extra)}</b></span>
           <div id="expenseBankBalances">${renderExpenseBankBalances(_bankAccounts)}</div>
         </div>
@@ -11173,6 +11215,10 @@ async function loadAdminPlans() {
     live_split_nudge_limit: plan.live_split_nudge_limit != null ? Number(plan.live_split_nudge_limit) : 0,
     live_split_nudge_limit_period: ['day', 'week', 'month', 'year'].includes(String(plan.live_split_nudge_limit_period || '').toLowerCase()) ? String(plan.live_split_nudge_limit_period).toLowerCase() : 'day',
     live_split_nudge_same_friend_daily_limit: plan.live_split_nudge_same_friend_daily_limit != null ? Number(plan.live_split_nudge_same_friend_daily_limit) : 1,
+    live_split_wa_enabled: !!plan.live_split_wa_enabled,
+    live_split_wa_limit: plan.live_split_wa_limit != null ? Number(plan.live_split_wa_limit) : 0,
+    live_split_wa_limit_period: ['day', 'week', 'month', 'year'].includes(String(plan.live_split_wa_limit_period || '').toLowerCase()) ? String(plan.live_split_wa_limit_period).toLowerCase() : 'month',
+    live_split_wa_same_friend_daily_limit: plan.live_split_wa_same_friend_daily_limit != null ? Number(plan.live_split_wa_same_friend_daily_limit) : 1,
     voice_ai_enabled: !!plan.voice_ai_enabled,
     voice_ai_limit: plan.voice_ai_limit != null ? Number(plan.voice_ai_limit) : 0,
     voice_ai_limit_period: ['day', 'week', 'month', 'year'].includes(String(plan.voice_ai_limit_period || '').toLowerCase()) ? String(plan.voice_ai_limit_period).toLowerCase() : 'day',
@@ -11237,6 +11283,7 @@ async function loadAdminPlans() {
         <span class="admin-plan-pill">Voice AI: <strong>${escHtml(voiceLabel)}</strong></span>
         <span class="admin-plan-pill">Live Split Nudges: <strong>${escHtml(liveSplitNudgeLabel)}</strong></span>
         <span class="admin-plan-pill">Same Friend Cap: <strong>${escHtml(liveSplitSameFriendLabel)}</strong></span>
+        <span class="admin-plan-pill">WhatsApp Reminders: <strong>${escHtml(planWhatsAppLimitLabel(p))}</strong></span>
         <span class="admin-plan-pill">Delete Friend: <strong>${escHtml(liveSplitDeleteLabel)}</strong></span>
       </div>
       <div class="admin-plan-pages"><span class="admin-plan-pages-label">Pages</span>${escHtml(cleanMojibakeText(pageLabels) || '-')}</div>
@@ -11271,6 +11318,10 @@ async function adminDuplicatePlan(planId) {
     live_split_nudge_limit: plan.live_split_nudge_limit != null ? Number(plan.live_split_nudge_limit) : 0,
     live_split_nudge_limit_period: plan.live_split_nudge_limit_period || 'day',
     live_split_nudge_same_friend_daily_limit: plan.live_split_nudge_same_friend_daily_limit != null ? Number(plan.live_split_nudge_same_friend_daily_limit) : 1,
+    live_split_wa_enabled: plan.live_split_wa_enabled ? 1 : 0,
+    live_split_wa_limit: plan.live_split_wa_limit != null ? Number(plan.live_split_wa_limit) : 0,
+    live_split_wa_limit_period: plan.live_split_wa_limit_period || 'month',
+    live_split_wa_same_friend_daily_limit: plan.live_split_wa_same_friend_daily_limit != null ? Number(plan.live_split_wa_same_friend_daily_limit) : 1,
     ai_query_limit: plan.ai_query_limit != null ? Number(plan.ai_query_limit) : -1,
     ai_lookup_mode: plan.ai_lookup_mode || 'both',
     voice_ai_enabled: plan.voice_ai_enabled ? 1 : 0,
@@ -11564,6 +11615,8 @@ async function showPlanModal(planId) {
           </div>
         </div>
 
+        ${planWhatsAppCardHtml(plan)}
+
         <div class="plan-modal-card plan-modal-card-compact">
           <div class="plan-modal-card-title">Plan Behavior</div>
           <div class="plan-toggle-grid plan-toggle-grid-behavior">
@@ -11603,6 +11656,76 @@ async function showPlanModal(planId) {
   window.__modalClassName = '';
   _updateLiveSplitNudgeHint();
   _updateVoiceLimitHint();
+  _updatePlanWhatsAppHint();
+}
+
+// Live Split reminders through the WhatsApp Cloud API. Separate from nudges because Meta bills each message.
+function planWhatsAppLimitLabel(p) {
+  if (!p.live_split_wa_enabled || Number(p.live_split_wa_limit) === 0) return 'Disabled';
+  const total = Number(p.live_split_wa_limit) === -1 ? 'Unlimited' : `${p.live_split_wa_limit}/${p.live_split_wa_limit_period || 'month'}`;
+  const perFriend = Number(p.live_split_wa_same_friend_daily_limit) === -1 ? 'no friend cap' : `${p.live_split_wa_same_friend_daily_limit || 1}/friend/day`;
+  return `${total} · ${perFriend}`;
+}
+
+function planWhatsAppCardHtml(plan) {
+  const enabled = !!plan?.live_split_wa_enabled;
+  const limit = plan?.live_split_wa_limit != null ? Number(plan.live_split_wa_limit) : 0;
+  const period = ['day', 'week', 'month', 'year'].includes(String(plan?.live_split_wa_limit_period || '').toLowerCase())
+    ? String(plan.live_split_wa_limit_period).toLowerCase() : 'month';
+  const perFriend = plan?.live_split_wa_same_friend_daily_limit != null ? Number(plan.live_split_wa_same_friend_daily_limit) : 1;
+  return `<div class="plan-modal-card plan-modal-card-compact">
+          <div class="plan-modal-card-title">Live Split WhatsApp</div>
+          <div class="plan-toggle-grid plan-toggle-grid-single" style="margin-bottom:10px">
+            <label class="plan-toggle-tile plan-toggle-switch ${enabled ? 'checked' : ''}">
+              <input type="checkbox" id="pLsWaEnabled" ${enabled ? 'checked' : ''} onchange="this.closest('.plan-toggle-tile')?.classList.toggle('checked', this.checked);_updatePlanWhatsAppHint()">
+              <span class="plan-toggle-copy">
+                <span class="plan-toggle-title">Enable WhatsApp reminders</span>
+                <span class="plan-toggle-sub">Cloud API messages · Meta charges per message</span>
+              </span>
+            </label>
+          </div>
+          <div id="pLsWaFields" style="${enabled ? '' : 'opacity:.6'}">
+            <label class="fl full">Usage limit
+              <div class="plan-ai-limit-row">
+                <input class="fi" type="number" id="pLsWaLimit" value="${limit}" min="-1" step="1" style="flex:1" oninput="_updatePlanWhatsAppHint()">
+                <select class="fi" id="pLsWaPeriod" style="max-width:140px" onchange="_updatePlanWhatsAppHint()">
+                  ${['day', 'week', 'month', 'year'].map((value) => `<option value="${value}" ${period === value ? 'selected' : ''}>Per ${value}</option>`).join('')}
+                </select>
+                <span id="pLsWaHint" class="plan-ai-limit-badge"></span>
+              </div>
+              <div class="plan-field-help">-1 = Unlimited &middot; 0 = Disabled</div>
+            </label>
+            <label class="fl full">Same friend / day cap
+              <div class="plan-ai-limit-row">
+                <input class="fi" type="number" id="pLsWaSameFriend" value="${perFriend}" min="-1" step="1" style="flex:1" oninput="_updatePlanWhatsAppHint()">
+                <span id="pLsWaSameFriendHint" class="plan-ai-limit-badge"></span>
+              </div>
+            </label>
+          </div>
+        </div>`;
+}
+
+function planWhatsAppFormValues() {
+  const limit = parseInt(document.getElementById('pLsWaLimit')?.value ?? '0', 10);
+  const perFriend = parseInt(document.getElementById('pLsWaSameFriend')?.value ?? '1', 10);
+  return {
+    live_split_wa_enabled: document.getElementById('pLsWaEnabled')?.checked ? 1 : 0,
+    live_split_wa_limit: Number.isNaN(limit) ? 0 : Math.max(-1, limit),
+    live_split_wa_limit_period: document.getElementById('pLsWaPeriod')?.value || 'month',
+    live_split_wa_same_friend_daily_limit: Number.isNaN(perFriend) ? 1 : perFriend === -1 ? -1 : Math.max(1, perFriend),
+  };
+}
+
+function _updatePlanWhatsAppHint() {
+  const values = planWhatsAppFormValues();
+  const wrap = document.getElementById('pLsWaFields');
+  if (wrap) wrap.style.opacity = values.live_split_wa_enabled ? '1' : '.6';
+  const hint = document.getElementById('pLsWaHint');
+  const friendHint = document.getElementById('pLsWaSameFriendHint');
+  if (hint) hint.textContent = !values.live_split_wa_enabled ? 'Disabled' : values.live_split_wa_limit === -1 ? 'Unlimited'
+    : values.live_split_wa_limit === 0 ? 'No WhatsApp access' : `${values.live_split_wa_limit}/${values.live_split_wa_limit_period}`;
+  if (friendHint) friendHint.textContent = !values.live_split_wa_enabled ? 'Disabled'
+    : values.live_split_wa_same_friend_daily_limit === -1 ? 'Unlimited per friend/day' : `${values.live_split_wa_same_friend_daily_limit}/friend/day`;
 }
 
 function _updateAiLimitHint(val) {
@@ -11698,6 +11821,7 @@ async function adminSavePlan(planId) {
     voice_ai_enabled: document.getElementById('pVoiceEnabled')?.checked ? 1 : 0,
     voice_ai_limit: parseInt(document.getElementById('pVoiceLimit')?.value ?? '0', 10) || 0,
     voice_ai_limit_period: document.getElementById('pVoicePeriod')?.value || 'day',
+    ...planWhatsAppFormValues(),
     pages,
   };
   const r = planId
@@ -13188,377 +13312,7 @@ function _findCcTxnInCycles(cycles, txnId) {
   return null;
 }
 
-async function loadCreditCards() {
-  document.getElementById('main').innerHTML = '<div class="tab-content"><div style="color:var(--t3);padding:40px;text-align:center">Loading...</div></div>';
-  const data = await api('/api/cc/cards');
-  _ccCards = data?.cards || [];
-  renderCcList();
-}
-
-function renderCcList() {
-  const cards = _ccCards;
-
-  const cardGrid = cards.length ? cards.map(c => renderCcCardTile(c)).join('') :
-    `<div style="color:var(--t3);text-align:center;padding:40px;background:var(--white);border-radius:16px;border:2px dashed var(--border)">
-      <div style="font-size:32px;margin-bottom:12px">&#128179;</div>
-      <div style="font-weight:600;margin-bottom:6px">No credit cards added yet</div>
-      <div style="font-size:13px">Click "Add Card" to get started</div>
-    </div>`;
-
-  let totalDue = 0, totalSpentAll = 0;
-  cards.forEach(c => {
-    if (c.currentCycle) totalDue += Number(c.currentCycle.net_payable) || 0;
-    totalSpentAll += Number(c.totalSpent) || 0;
-  });
-
-  document.getElementById('main').innerHTML = `
-    <div class="tab-content">
-      <div class="summary-card" style="margin-bottom:20px">
-        <div class="summary-top">
-          <div>
-            <div class="summary-label">CURRENT CYCLE DUE (ALL CARDS)</div>
-            <div class="summary-amount">${fmtCur(totalDue)}</div>
-            <div class="summary-words">Total spent ever: ${fmtCur(totalSpentAll)}</div>
-          </div>
-          <div class="count-box"><div class="num">${cards.length}</div><div class="lbl">cards</div></div>
-        </div>
-      </div>
-
-      <div class="cc-list-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-        <div style="font-size:16px;font-weight:700">My Credit Cards</div>
-        <div class="cc-list-head-actions" style="display:flex;gap:8px">
-          <button class="btn btn-s btn-sm" onclick="downloadCreditCardsPdf()">PDF</button>
-          <button class="btn btn-p btn-sm" onclick="showCcCardModal()">+ Add Card</button>
-        </div>
-      </div>
-
-      <div class="cc-card-grid">${cardGrid}</div>
-    </div>`;
-}
-
-function renderCcCardTile(c) {
-  const cycle = c.currentCycle;
-  const spent = cycle ? cycle.net_payable : 0;
-  const limit = c.credit_limit || 0;
-  const usePct = limit > 0 ? Math.min(100, Math.round(spent / limit * 100)) : 0;
-  const expiry = c.expiry_month && c.expiry_year ? `${String(c.expiry_month).padStart(2,'0')}/${c.expiry_year}` : '-';
-  const dueDate = cycle?.due_date ? fmtDate(cycle.due_date) : '-';
-  const dueBadge = cycle?.status === 'billed'
-    ? `<span class="cc-badge cc-badge-due">Bill Due ${dueDate}</span>`
-    : cycle?.status === 'paid'
-    ? `<span class="cc-badge cc-badge-paid">Paid</span>`
-    : `<span class="cc-badge cc-badge-open">Due ${dueDate}</span>`;
-
-  return `<div class="cc-tile" onclick="openCcDetail(${c.id})">
-    <div class="cc-tile-header">
-      <div>
-        <div class="cc-tile-name">${escHtml(c.card_name)}</div>
-        <div class="cc-tile-bank">${escHtml(c.bank_name)} **** ${escHtml(c.last4)}</div>
-      </div>
-      <div class="cc-tile-expiry">Exp ${expiry}</div>
-    </div>
-    <div class="cc-tile-amount">${fmtCur(spent)}</div>
-    <div class="cc-tile-label">This Billing Cycle ${c.default_discount_pct > 0 ? '<span class="cc-disc-tag">'+c.default_discount_pct+'% off</span>' : ''}</div>
-    ${limit > 0 ? `<div class="cc-limit-bar"><div class="cc-limit-fill" style="width:${usePct}%"></div></div>
-    <div style="display:flex;justify-content:space-between;font-size:11px;color:rgba(255,255,255,0.6);margin-top:4px"><span>${usePct}% used</span><span>Limit ${fmtCur(limit)}</span></div>` : ''}
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
-      ${dueBadge}
-      <div style="display:flex;gap:6px" onclick="event.stopPropagation()">
-        <button class="cc-action-btn" onclick="showCcCardModal(${c.id})">Edit</button>
-        <button class="cc-action-btn cc-action-del" onclick="deleteCcCard(${c.id})">Delete</button>
-      </div>
-    </div>
-  </div>`;
-}
-
-async function openCcDetail(cardId) {
-  _ccSelectedCardId = cardId;
-  _ccView = 'current';
-  await renderCcDetail();
-}
-
-function showRepairCcCardModal(cardId) {
-  const card = _findCcCardById(cardId);
-  const label = card ? `${card.bank_name} ${card.card_name}` : 'this card';
-  _ccRepairState = { cardId, loading: false };
-  openModal('Repair Billing Cycles', `
-    <div style="padding:2px 0 4px">
-      <div style="padding:14px;border-radius:16px;background:linear-gradient(180deg,#f6fbff 0%,#eef7ff 100%);border:1px solid #d7e8fb;margin-bottom:14px">
-        <div style="font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--blue);margin-bottom:8px">Credit Card Repair</div>
-        <div style="font-size:18px;font-weight:800;color:var(--t1);line-height:1.3">${escHtml(label)}</div>
-        <div style="font-size:13px;color:var(--t2);line-height:1.6;margin-top:8px">We will clean duplicate last and current cycles, move transactions by their actual dates, and remove empty future open cycles.</div>
-      </div>
-      <div style="display:grid;gap:8px;margin-bottom:16px">
-        <div style="font-size:13px;color:var(--t2);padding:10px 12px;border-radius:12px;background:var(--bg2)">Keeps historical transactions intact and only reassigns them by cycle date.</div>
-        <div style="font-size:13px;color:var(--t2);padding:10px 12px;border-radius:12px;background:var(--bg2)">Useful when bill-day edits created overlapping or future cycles.</div>
-      </div>
-      <div id="ccRepairStatus" style="display:none;font-size:13px;color:var(--t2);padding:10px 12px;border-radius:12px;background:var(--bg2);margin-bottom:14px"></div>
-      <div class="fa">
-        <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-p" id="ccRepairRunBtn" onclick="runRepairCcCardCycles(${Number(cardId)})">Repair Now</button>
-      </div>
-    </div>`);
-}
-
-async function runRepairCcCardCycles(cardId) {
-  const statusEl = document.getElementById('ccRepairStatus');
-  const button = document.getElementById('ccRepairRunBtn');
-  _ccRepairState = { cardId, loading: true };
-  if (statusEl) {
-    statusEl.style.display = '';
-    statusEl.innerHTML = `<div style="font-weight:700;color:var(--t1);margin-bottom:4px">Repair in progress</div><div>Checking cycles and rebuilding the card boundary...</div>`;
-  }
-  if (button) {
-    button.disabled = true;
-    button.textContent = 'Repairing...';
-  }
-  try {
-    const res = await api(`/api/cc/cards/${cardId}/repair-cycles`, { method: 'POST', body: {} });
-    if (!res?.success) throw new Error(res?.error || 'Repair failed');
-    _ccRepairState = { cardId, loading: false };
-    if (statusEl) {
-      const current = res?.result?.current_cycle || null;
-      statusEl.style.display = '';
-      statusEl.style.background = 'linear-gradient(180deg,#eef9f1 0%,#e6f6eb 100%)';
-      statusEl.style.color = 'var(--green)';
-      statusEl.innerHTML = `
-        <div style="font-weight:800;color:var(--green);margin-bottom:4px">Repair completed</div>
-        <div style="font-size:13px;line-height:1.6;color:var(--t2)">
-          ${current?.cycle_start && current?.cycle_end ? `Current cycle is now ${fmtDate(current.cycle_start)} to ${fmtDate(current.cycle_end)}.` : 'Cycle repair finished.'}
-        </div>`;
-    }
-    await renderCcDetail();
-    toast('Billing cycles repaired', 'success');
-  } catch (err) {
-    _ccRepairState = { cardId, loading: false };
-    if (statusEl) {
-      statusEl.style.display = '';
-      statusEl.style.background = '#fff4f4';
-      statusEl.style.color = 'var(--red)';
-      statusEl.innerHTML = `<div style="font-weight:800;color:var(--red);margin-bottom:4px">Repair failed</div><div>${escHtml(err.message || 'Could not repair billing cycles right now.')}</div>`;
-    }
-    toast(err.message || 'Could not repair billing cycles right now.', 'error');
-  } finally {
-    if (button) {
-      button.disabled = false;
-      button.textContent = 'Repair Again';
-    }
-  }
-}
-
-async function renderCcDetail() {
-  const cardId = _ccSelectedCardId;
-  document.getElementById('main').innerHTML = '<div class="tab-content"><div style="color:var(--t3);padding:40px;text-align:center">Loading...</div></div>';
-
-  const [mainData, yearsData] = await Promise.all([
-    api(`/api/cc/cards/${cardId}/current`),
-    api(`/api/cc/cards/${cardId}/years`),
-  ]);
-  if (!mainData) { loadCreditCards(); return; }
-
-  const card = mainData.card;
-  const cycle = mainData.cycle;
-  const txns  = mainData.txns || [];
-  const availYears = yearsData?.years || [];
-
-  // Sub-tabs
-  const tabs = [
-    ['current', 'Current Cycle'],
-    ['history', 'Billing History'],
-    ['monthly', 'Monthly View'],
-    ['yearly',  'Yearly View'],
-  ];
-  const tabHtml = tabs.map(([k,l]) =>
-    `<button class="chip ${_ccView===k?'active':''}" onclick="_ccView='${k}';renderCcDetail()">${l}</button>`
-  ).join('');
-
-  let bodyHtml = '';
-  if (_ccView === 'current') {
-    bodyHtml = renderCcCurrentCycle(card, cycle, txns);
-  } else if (_ccView === 'history') {
-    const hData = await api(`/api/cc/cards/${cardId}/cycles`);
-    _ccHistoryCycles = hData?.cycles || [];
-    bodyHtml = renderCcHistory(_ccHistoryCycles);
-  } else if (_ccView === 'monthly') {
-    // Default to most recent year with data if none selected or if out of range
-    if (!availYears.includes(_ccMonthlyYear) && availYears.length) _ccMonthlyYear = availYears[0];
-    const mData = await api(`/api/cc/cards/${cardId}/monthly?year=${_ccMonthlyYear}`);
-    bodyHtml = renderCcMonthly(mData?.months || [], availYears);
-  } else if (_ccView === 'yearly') {
-    const yData = await api(`/api/cc/cards/${cardId}/yearly`);
-    bodyHtml = renderCcYearly(yData?.years || []);
-  }
-
-  const expiry = card.expiry_month && card.expiry_year ? `${String(card.expiry_month).padStart(2,'0')}/${card.expiry_year}` : '-';
-
-  document.getElementById('main').innerHTML = `
-    <div class="tab-content">
-      <div class="cc-detail-head" style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
-        <button class="btn btn-g btn-sm" onclick="loadCreditCards()">&larr; Back</button>
-        <div class="cc-detail-copy" style="flex:1">
-          <div style="font-size:18px;font-weight:700">${escHtml(card.card_name)}</div>
-          <div style="font-size:12px;color:var(--t2)">${escHtml(card.bank_name)} **** ${escHtml(card.last4)} &nbsp;&middot;&nbsp; Expires ${expiry} &nbsp;&middot;&nbsp; Bill on day ${card.bill_gen_day} &nbsp;&middot;&nbsp; Due ${card.due_days} days after</div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-s btn-sm" onclick="showRepairCcCardModal(${card.id})">Repair Cycles</button>
-          <button class="btn btn-s btn-sm" onclick="showCcCardModal(${card.id})">Edit Card</button>
-        </div>
-      </div>
-
-      <div class="chip-group" style="margin-bottom:20px">${tabHtml}</div>
-
-      ${bodyHtml}
-    </div>`;
-}
-
-function renderCcCurrentCycle(card, cycle, txns) {
-  if (!cycle) return `<div style="color:var(--t3);text-align:center;padding:40px">No active billing cycle found.</div>`;
-
-  const totalAmt = cycle.total_amount || 0;
-  const totalDisc = cycle.total_discount || 0;
-  const netPay = cycle.net_payable || 0;
-
-  const txnRows = txns.length
-    ? txns.map(t => {
-        const srcBadge = t.source !== 'manual'
-          ? `<span class="cc-src-badge">${t.source}</span>` : '';
-        return `<tr>
-          <td>${fmtDate(t.txn_date)}</td>
-          <td>${escHtml(t.description)} ${srcBadge}</td>
-          <td class="td-m">${fmtCur(t.amount)}</td>
-          <td class="td-m" style="color:var(--green)">${t.discount_pct > 0 ? t.discount_pct + '%' : '-'}</td>
-          <td class="td-m" style="color:var(--green)">${t.discount_amount > 0 ? fmtCur(t.discount_amount) : '-'}</td>
-          <td class="td-m" style="font-weight:700">${fmtCur(t.amount)}</td>
-          <td style="text-align:right">
-            <button class="btn-d" style="color:var(--em)" onclick="showCcTxnModal(${card.id},${t.id})">Edit</button>
-            <button class="btn-d" onclick="deleteCcTxn(${t.id})">Del</button>
-          </td>
-        </tr>`;
-      }).join('')
-    : `<tr><td colspan="7" class="empty-td">No transactions this cycle. Use Add Transaction or Import Excel to get started.</td></tr>`;
-  const txnCards = txns.length
-    ? txns.map((t) => {
-        const srcBadge = t.source !== 'manual'
-          ? `<span class="cc-src-badge">${t.source}</span>` : '';
-        return `<div class="cc-txn-card">
-          <div class="cc-txn-card-head">
-            <div class="cc-txn-card-copy">
-              <div class="cc-txn-card-title">${escHtml(t.description)} ${srcBadge}</div>
-              <div class="cc-txn-card-date">${fmtDate(t.txn_date)}</div>
-            </div>
-            <div class="cc-txn-card-amount">${fmtCur(t.amount)}</div>
-          </div>
-          <div class="cc-txn-card-meta">
-            <span>Amount: <b>${fmtCur(t.amount)}</b></span>
-            <span>Disc%: <b>${t.discount_pct > 0 ? `${t.discount_pct}%` : '-'}</b></span>
-            <span>Discount: <b>${t.discount_amount > 0 ? fmtCur(t.discount_amount) : '-'}</b></span>
-          </div>
-          <div class="cc-txn-card-actions">
-            <button class="btn btn-g btn-sm" onclick="showCcTxnModal(${card.id},${t.id})">Edit</button>
-            <button class="btn btn-g btn-sm" style="color:var(--red)" onclick="deleteCcTxn(${t.id})">Delete</button>
-          </div>
-        </div>`;
-      }).join('')
-    : `<div class="cc-empty-card">No transactions this cycle. Use Add Transaction or Import Excel to get started.</div>`;
-
-  return `
-    <div class="cc-cycle-summary">
-      <div class="cc-cycle-stat"><div class="lbl">Cycle Period</div><div class="val">${fmtDate(cycle.cycle_start)} to ${fmtDate(cycle.cycle_end)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Payment Due</div><div class="val" style="color:var(--amber);font-weight:700">${fmtDate(cycle.due_date)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Total Spent</div><div class="val">${fmtCur(totalAmt)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Total Discount</div><div class="val" style="color:var(--green)">${fmtCur(totalDisc)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Payable</div><div class="val hl">${fmtCur(netPay)}</div></div>
-    </div>
-
-    <div class="card cc-current-cycle-card" style="margin-bottom:16px">
-      <div class="cc-current-cycle-head" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-        <div class="card-title" style="margin:0">Transactions</div>
-        <div class="cc-current-cycle-actions" style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-s btn-sm" onclick="showRepairCcCardModal(${card.id})">Repair Cycles</button>
-          <button class="btn btn-s btn-sm" onclick="downloadCcCyclePdf(${card.id},${cycle.id},'${escHtml(card.bank_name)} ${escHtml(card.card_name)}')">PDF</button>
-          <button class="btn btn-p btn-sm" onclick="showCcTxnModal(${card.id})">+ Add Transaction</button>
-          <button class="btn btn-s btn-sm" onclick="showCcExcelImportModal(${cycle.id}, '${cycle.cycle_start}', '${cycle.cycle_end}', ${card.default_discount_pct || 0})">Import Excel</button>
-          <button class="btn btn-s btn-sm" onclick="showCloseCycleModal(${cycle.id},${netPay})">Close Cycle / Mark Paid</button>
-        </div>
-      </div>
-      <div class="table-wrap cc-txn-table-wrap"><table>
-        <thead><tr><th>Date</th><th>Description</th><th class="td-m">Amount</th><th class="td-m">Disc%</th><th class="td-m">Discount</th><th class="td-m">Payable</th><th></th></tr></thead>
-        <tbody>${txnRows}</tbody>
-      </table></div>
-      <div class="cc-txn-card-list">${txnCards}</div>
-    </div>`;
-}
-
-function renderCcHistory(cycles) {
-  const _ccCard = _findCcCardById(_ccSelectedCardId);
-  const _ccLabel = _ccCard ? `${_ccCard.bank_name} ${_ccCard.card_name}` : 'Card';
-  const importBtn = `<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px">
-    <button class="btn btn-s btn-sm" onclick="downloadCcHistoryPdf(${_ccSelectedCardId},'${_ccLabel.replace(/'/g,"\\'")}')">PDF History</button>
-    <button class="btn btn-s btn-sm" onclick="showRepairCcCardModal(${_ccSelectedCardId})">Repair Cycles</button>
-    <button class="btn btn-s btn-sm" onclick="showImportHistoryModal(${_ccSelectedCardId})">Import Historical Data</button>
-  </div>`;
-
-  if (!cycles.length) return importBtn + `<div style="color:var(--t3);text-align:center;padding:40px">No billing history yet.<br><span style="font-size:13px">Use the import button above to add past billing cycle totals.</span></div>`;
-
-  const today = todayStr();
-
-  const rows = cycles.map(c => {
-    const statusColor = c.status === 'paid' || c.status === 'closed' ? 'var(--green)' : c.status === 'partial' ? 'var(--amber)' : 'var(--red)';
-    const statusLabel = c.status === 'paid' || c.status === 'closed' ? 'Paid' : c.status === 'partial' ? 'Partial' : c.status === 'open' ? 'Open' : 'Billed';
-    const isImported  = !c.txns.length && (c.status === 'closed' || c.status === 'paid');
-    const isFutureOpen = c.status === 'open' && c.cycle_start > today;
-
-    const txnRows = c.txns.map(t => `<tr>
-      <td>${fmtDate(t.txn_date)}</td>
-      <td>${escHtml(t.description)}${t.source === 'emi' ? ' <span style="font-size:10px;background:var(--bg2);color:var(--t2);padding:1px 5px;border-radius:99px">emi</span>' : ''}</td>
-      <td class="td-m">${fmtCur(t.amount)}</td>
-      <td class="td-m">${t.discount_pct > 0 ? fmtCur(t.amount) : '-'}</td>
-      ${c.status === 'open' ? `<td class="td-m" style="white-space:nowrap">
-        <button class="btn-d" style="color:var(--em)" onclick="showEditCycleTxn(${t.id})">Edit</button>
-        <button class="btn-d" onclick="deleteCycleTxn(${t.id})">Del</button>
-      </td>` : '<td></td>'}
-    </tr>`).join('');
-
-    const txnTable = `<div class="table-wrap" style="margin-top:8px"><table>
-      <thead><tr><th>Date</th><th>Description</th><th class="td-m">Amount</th><th class="td-m">Payable</th><th class="td-m"></th></tr></thead>
-      <tbody>${txnRows || `<tr><td colspan="5" style="text-align:center;color:var(--t3);padding:12px">No transactions</td></tr>`}</tbody>
-    </table></div>`;
-
-    const canEditCycle = !isFutureOpen;
-    const cycleActions = (c.status === 'open' || canEditCycle) ? `
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border-l)">
-        ${c.status === 'open' ? `<button class="btn btn-s btn-sm" onclick="showAddCycleTxnModal(${c.id}, '${c.cycle_start}', '${c.cycle_end}')">+ Add Transaction</button>` : ''}
-        <button class="btn btn-s btn-sm" onclick="showCcExcelImportModal(${c.id}, '${c.cycle_start}', '${c.cycle_end}', ${_ccCard?.default_discount_pct || 0})">Import Excel</button>
-        ${canAccessFeature('creditcard_bill_match') ? `<button class="btn btn-s btn-sm" onclick="showCcBillMatchModal(${c.id})">${c.bill_match ? 'View Bill Match' : 'Verify Bill PDF'}</button>` : ''}
-        <button class="btn btn-sm" style="border:1px solid var(--border)" onclick="showEditCycleModal(${c.id})">${c.status === 'open' ? 'Edit Cycle' : 'Edit / Mark Status'}</button>
-        ${isFutureOpen ? `<button class="btn btn-sm" style="border:1px solid var(--red);color:var(--red);background:transparent" onclick="deleteFutureCycle(${c.id})">Delete Cycle</button>` : ''}
-      </div>` : '';
-
-    return `<div class="card" style="margin-bottom:12px${isFutureOpen ? ';border-color:var(--border);opacity:0.85' : ''}">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
-        <div>
-          <div style="font-weight:700;font-size:15px">${fmtDate(c.cycle_start)} to ${fmtDate(c.cycle_end)}
-            ${isImported ? '<span style="font-size:10px;background:var(--bg2);color:var(--t3);padding:1px 7px;border-radius:99px;margin-left:6px;font-weight:500">historical</span>' : ''}
-            ${isFutureOpen ? '<span style="font-size:10px;background:var(--bg2);color:var(--t3);padding:1px 7px;border-radius:99px;margin-left:6px;font-weight:500">future</span>' : ''}
-          </div>
-          <div style="font-size:12px;color:var(--t2);margin-top:2px">Due: ${c.due_date ? fmtDate(c.due_date) : '-'} &nbsp;&middot;&nbsp; <span style="color:${statusColor};font-weight:600">${statusLabel}</span>${c.paid_date ? ' on ' + fmtDate(c.paid_date) : ''}</div>
-        </div>
-        <div style="text-align:right">
-          <div style="font-size:18px;font-weight:700">${fmtCur(c.net_payable)}</div>
-          <div style="font-size:11px;color:var(--t3)">${isImported ? 'Imported total' : `Spent ${fmtCur(c.total_amount)} &middot; Saved ${fmtCur(c.total_discount)}`}</div>
-          <button class="btn btn-s btn-sm" style="margin-top:6px;font-size:11px" onclick="downloadCcCyclePdf(${_ccSelectedCardId},${c.id},'${_ccLabel.replace(/'/g,"\\'")}')">PDF</button>
-        </div>
-      </div>
-      ${c.txns.length || c.status === 'open' ? `<details style="margin-top:10px">
-        <summary style="font-size:13px;color:var(--t2);cursor:pointer">${c.txns.length} transaction${c.txns.length!==1?'s':''}</summary>
-        ${txnTable}
-      </details>` : ''}
-      ${cycleActions}
-    </div>`;
-  }).join('');
-
-  return importBtn + `<div>${rows}</div>`;
-}
+// Credit card page UI lives in public/js/credit-cards.js (loaded after this file).
 
 function renderCcBillMatchResult(result) {
   const summary = result?.summary || {};
@@ -13625,856 +13379,6 @@ function renderCcBillMatchResult(result) {
       <tbody>${appOnlyRows}</tbody>
     </table></div>
   `;
-}
-
-function renderCcBillMatchModalContent() {
-  const result = _ccBillMatchState?.result || null;
-  const showUploader = !result || !!_ccBillMatchState?.showUploader;
-  const fileName = String(_ccBillMatchState?.file?.name || '').trim();
-  const savedFileName = String(result?.saved_file_name || '').trim();
-  const savedAt = result?.saved_at ? fmtDate(result.saved_at) : '';
-  const savedBanner = result ? `
-    <div style="font-size:12px;color:var(--t2);margin-bottom:12px;background:linear-gradient(180deg,#f6fbff 0%,#eef7ff 100%);border:1px solid #d7e8fb;border-radius:12px;padding:12px">
-      <div style="font-weight:800;color:var(--t1);margin-bottom:4px">Saved verification found for this billing period</div>
-      <div>${savedFileName ? `Last PDF: ${escHtml(savedFileName)}` : 'This cycle already has a saved bill verification result.'}${savedAt ? ` &middot; Verified ${escHtml(savedAt)}` : ''}</div>
-    </div>` : '';
-  const uploadBox = showUploader ? `
-    <div class="fg">
-      <label class="fl full">Bill PDF
-        <input type="file" id="ccBillMatchFile" accept="application/pdf,.pdf" class="fi">
-      </label>
-      <label class="fl full">PDF Password (optional)
-        <input type="password" id="ccBillMatchPassword" class="fi" placeholder="Enter password only if the PDF is protected" value="${escHtml(_ccBillMatchState?.password || '')}">
-      </label>
-    </div>
-    <div class="fa" style="margin-top:12px">
-      ${result ? `<button class="btn btn-g" onclick="toggleCcBillMatchUploader(false)">Keep Saved Result</button>` : `<button class="btn btn-g" onclick="closeModal()">Close</button>`}
-      <button class="btn btn-p" id="ccBillMatchBtn" onclick="runCcBillMatch(${Number(_ccBillMatchState?.cycleId || 0)})">${_ccBillMatchState?.loading ? 'Checking...' : (result ? 'Upload And Verify Again' : 'Verify PDF')}</button>
-    </div>
-    <div style="font-size:12px;color:var(--t3);margin-top:8px">${fileName ? `Selected PDF: ${escHtml(fileName)}` : 'Choose a new PDF only when you want to replace the saved verification.'}</div>
-  ` : `
-    <div class="fa" style="margin-top:12px">
-      <button class="btn btn-g" onclick="closeModal()">Close</button>
-      <button class="btn btn-p" onclick="toggleCcBillMatchUploader(true)">Upload Again</button>
-    </div>
-  `;
-  return `
-    <div style="font-size:12px;color:var(--t2);margin-bottom:12px;background:var(--bg2);border-radius:10px;padding:10px">
-      Upload the bill PDF for this billing cycle. AI will extract statement transactions and match them mainly by date and amount, while allowing merchant names to differ.
-    </div>
-    ${savedBanner}
-    ${uploadBox}
-    <div id="ccBillMatchResult" style="margin-top:14px">${result ? renderCcBillMatchResult(result) : ''}</div>
-  `;
-}
-
-function refreshCcBillMatchModal() {
-  const body = document.querySelector('#modalContent .modal-body');
-  if (body) body.innerHTML = renderCcBillMatchModalContent();
-}
-
-function toggleCcBillMatchUploader(showUploader) {
-  _ccBillMatchState = {
-    ...(_ccBillMatchState || {}),
-    showUploader: !!showUploader,
-    loading: false,
-  };
-  refreshCcBillMatchModal();
-}
-
-function showCcBillMatchModal(cycleId) {
-  const cycle = (_ccHistoryCycles || []).find((item) => _sameId(item.id, cycleId)) || null;
-  _ccBillMatchState = {
-    cycleId,
-    result: cycle?.bill_match || null,
-    loading: false,
-    showUploader: !cycle?.bill_match,
-    password: '',
-    file: null,
-  };
-  openModal('Verify Credit Card Bill PDF', renderCcBillMatchModalContent());
-}
-
-async function runCcBillMatch(cycleId) {
-  const file = document.getElementById('ccBillMatchFile')?.files?.[0];
-  const password = document.getElementById('ccBillMatchPassword')?.value || '';
-  const resultBox = document.getElementById('ccBillMatchResult');
-  const button = document.getElementById('ccBillMatchBtn');
-  if (!file) {
-    toast('Please choose a PDF bill first.', 'warning');
-    return;
-  }
-  const fd = new FormData();
-  fd.append('file', file);
-  if (password.trim()) fd.append('password', password.trim());
-  _ccBillMatchState = { ..._ccBillMatchState, loading: true, password, file: file ? { name: file.name } : null };
-  if (button) button.disabled = true;
-  if (resultBox) resultBox.innerHTML = `<div style="color:var(--t3);font-size:13px;padding:10px 0">Checking the bill against app entries...</div>`;
-  try {
-    const response = await fetch(`/api/cc/cycles/${cycleId}/bill-match`, { method: 'POST', body: fd });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || data?.error) {
-      throw new Error(data?.error || `Bill verification failed with HTTP ${response.status}`);
-    }
-    _ccBillMatchState = { cycleId, result: data, loading: false, showUploader: false, password: '', file: null };
-    const cycleIndex = (_ccHistoryCycles || []).findIndex((item) => _sameId(item.id, cycleId));
-    if (cycleIndex >= 0) _ccHistoryCycles[cycleIndex] = { ..._ccHistoryCycles[cycleIndex], bill_match: data };
-    refreshCcBillMatchModal();
-    toast(`Bill checked: ${data?.summary?.matched_count || 0} matched`, 'success');
-  } catch (err) {
-    _ccBillMatchState = { ..._ccBillMatchState, loading: false };
-    if (resultBox) resultBox.innerHTML = `<div style="color:var(--red);font-size:13px;padding:10px 0">${escHtml(err.message || 'Could not verify this PDF right now.')}</div>`;
-    toast(err.message || 'Could not verify this PDF right now.', 'error');
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
-
-// â”€â”€ Cycle CRUD (open/future cycles in billing history) â”€â”€â”€â”€â”€â”€â”€â”€
-
-function showAddCycleTxnModal(cycleId, cycleStart, cycleEnd) {
-  openModal('Add Transaction', `
-    <div class="fg">
-      <label class="fl full">Description *<input class="fi" id="ctDesc" placeholder="e.g. Purchase, EMI..." autofocus></label>
-      <label class="fl">Amount (&#8377;) *<input class="fi" type="number" step="0.01" id="ctAmt" placeholder="0.00"></label>
-      <label class="fl">Discount %<input class="fi" type="number" step="0.01" id="ctDisc" placeholder="0" min="0" max="100"></label>
-      <label class="fl full">Date<input class="fi" type="date" id="ctDate" value="${cycleEnd < todayStr() ? cycleEnd : (cycleStart > todayStr() ? cycleStart : todayStr())}"></label>
-    </div>
-    <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t2);margin:6px 0 10px;cursor:pointer">
-      <input type="checkbox" id="ctAddExpense" style="width:15px;height:15px;cursor:pointer" onchange="document.getElementById('ctExpTypeWrap').style.display=this.checked?'':'none'">
-      Also add as expense
-    </label>
-    <div id="ctExpTypeWrap" style="display:none;margin-bottom:12px">
-      <label class="fl" style="max-width:260px">Expense Type
-        <select class="fi" id="ctExpType">
-          <option value="0">Fair / Regular</option>
-          <option value="1">Extra / Non-essential</option>
-        </select>
-      </label>
-      <label class="fl" style="max-width:260px">Expense Category${expenseCategoryDatalistHtml('')}</label>
-    </div>
-    <div class="fa">
-      <button class="btn btn-p" onclick="doAddCycleTxn(${cycleId})">Add</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`);
-}
-
-function showCcExcelImportModal(cycleId, cycleStart, cycleEnd, defaultDiscount) {
-  const defaultDate = cycleEnd < todayStr() ? cycleEnd : (cycleStart > todayStr() ? cycleStart : todayStr());
-  openModal('Import CC Transactions From Excel', `
-    <div style="font-size:12px;color:var(--t2);margin-bottom:14px;background:var(--bg2);border-radius:8px;padding:10px">
-      Import rows into this billing cycle. Your file should have columns like <strong>THING</strong> and <strong>AMOUNT</strong>.
-      If the file has no date column, the transaction date below will be used for every row.
-    </div>
-    <div class="fg">
-      <label class="fl full">File (.xlsx / .xls / .ods)<input type="file" accept=".xlsx,.xls,.ods" id="ccXlsxFile" class="fi"></label>
-      <label class="fl">Password (if any)<input type="password" id="ccXlsxPass" class="fi" placeholder="Leave blank if none" autocomplete="new-password"></label>
-      <label class="fl">Default Txn Date<input class="fi" type="date" id="ccImportDate" value="${defaultDate}"></label>
-      <label class="fl">Discount %<input class="fi" type="number" step="0.01" min="0" max="100" id="ccImportDisc" value="${defaultDiscount || 0}"></label>
-    </div>
-    <div style="font-size:12px;color:var(--t3);margin:8px 0 12px">Cycle: ${fmtDate(cycleStart)} to ${fmtDate(cycleEnd)}</div>
-    <div class="fa" style="justify-content:flex-start;margin-bottom:12px">
-      <button class="btn btn-s" onclick="loadCcExcelSheets()">Load Sheets</button>
-    </div>
-    <div id="ccXlsxSheetArea"></div>
-    <div id="ccXlsxPreview"></div>
-    <div class="fa" style="margin-top:14px">
-      <button class="btn btn-g" onclick="closeModal()">Close</button>
-    </div>`);
-  const previewEl = document.getElementById('ccXlsxPreview');
-  if (previewEl) previewEl.dataset.cycleId = String(cycleId);
-}
-
-async function loadCcExcelSheets() {
-  const file = document.getElementById('ccXlsxFile')?.files?.[0];
-  if (!file) { toast('Please select a file first', 'warning'); return; }
-  const password = document.getElementById('ccXlsxPass')?.value || '';
-  document.getElementById('ccXlsxSheetArea').innerHTML = `<div style="color:var(--t3);font-size:13px;margin-bottom:10px">Reading file...</div>`;
-  document.getElementById('ccXlsxPreview').innerHTML = '';
-  const fd = new FormData();
-  fd.append('file', file);
-  if (password) fd.append('password', password);
-  let res, data;
-  try {
-    res = await fetch('/api/cc/import-excel/sheets', { method: 'POST', body: fd });
-    const rawText = await res.text();
-    data = JSON.parse(rawText);
-    if (!res.ok && !data?.error) data = { error: `Server [${res.status}]: ${rawText.slice(0, 200)}` };
-  } catch (e) {
-    document.getElementById('ccXlsxSheetArea').innerHTML = `<p style="color:var(--red);font-size:13px">Network error: ${e.message}</p>`;
-    return;
-  }
-  if (data.error) { document.getElementById('ccXlsxSheetArea').innerHTML = `<p style="color:var(--red);font-size:13px">${data.error}</p>`; return; }
-  const checks = data.sheets.map((s, i) => `
-    <label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;cursor:pointer;background:var(--bg);margin-bottom:4px">
-      <input type="checkbox" class="cc-xlsx-sheet-cb" value="${s}" ${i===0?'checked':''} onchange="document.getElementById('ccXlsxPreview').innerHTML=''">
-      <span style="font-size:13px">${s}</span>
-    </label>`).join('');
-  document.getElementById('ccXlsxSheetArea').innerHTML = `
-    <div style="margin-bottom:12px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <span style="font-size:12px;font-weight:600;color:var(--t2)">SELECT SHEETS</span>
-        <span style="font-size:11px;color:var(--t3);cursor:pointer" onclick="document.querySelectorAll('.cc-xlsx-sheet-cb').forEach(c=>c.checked=true)">Select all</span>
-      </div>
-      ${checks}
-    </div>
-    <button class="btn btn-s" onclick="previewCcExcelImport()">Preview</button>`;
-  if (data.sheets.length === 1) previewCcExcelImport();
-}
-
-function getSelectedCcSheets() {
-  return [...document.querySelectorAll('.cc-xlsx-sheet-cb:checked')].map(c => c.value);
-}
-
-async function previewCcExcelImport() {
-  const file = document.getElementById('ccXlsxFile')?.files?.[0];
-  const sheets = getSelectedCcSheets();
-  const password = document.getElementById('ccXlsxPass')?.value || '';
-  const defaultTxnDate = document.getElementById('ccImportDate')?.value || '';
-  const cycleId = document.getElementById('ccXlsxPreview')?.dataset?.cycleId;
-  if (!file) return;
-  if (!defaultTxnDate) { toast('Select a default transaction date', 'warning'); return; }
-  if (sheets.length === 0) { toast('Select at least one sheet', 'warning'); return; }
-  document.getElementById('ccXlsxPreview').innerHTML = `<div style="color:var(--t3);font-size:13px">Loading preview...</div>`;
-  const fd = new FormData();
-  fd.append('file', file);
-  fd.append('sheets', JSON.stringify(sheets));
-  fd.append('default_txn_date', defaultTxnDate);
-  if (password) fd.append('password', password);
-  const res = await fetch('/api/cc/import-excel/preview', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (data.error) { document.getElementById('ccXlsxPreview').innerHTML = `<p style="color:var(--red);font-size:13px">${data.error}</p>`; return; }
-  if (data.count === 0) { document.getElementById('ccXlsxPreview').innerHTML = `<p style="color:var(--amber);font-size:13px">No valid rows found (${data.skipped} rows skipped).</p>`; return; }
-  document.getElementById('ccXlsxPreview').innerHTML = `
-    <p style="font-size:13px;margin-bottom:10px">Found <b>${data.count}</b> valid rows &nbsp;<span style="color:var(--t3)">(${data.skipped} skipped)</span></p>
-    <div style="max-height:260px;overflow:auto;margin-bottom:14px">
-      <div class="table-wrap"><table>
-        <thead><tr><th>Date</th><th>Description</th><th class="td-m">Amount</th></tr></thead>
-        <tbody>${data.preview.map(r => `<tr>
-          <td>${fmtDate(r.txn_date)}</td>
-          <td>${escHtml(r.description)}</td>
-          <td class="td-m">${fmtCur(r.amount)}</td>
-        </tr>`).join('')}</tbody>
-      </table></div>
-    </div>
-    <div class="fa">
-      <button class="btn btn-p" onclick="doCcExcelImport(${cycleId})">Import all ${data.count} rows</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`;
-}
-
-async function doCcExcelImport(cycleId) {
-  const file = document.getElementById('ccXlsxFile')?.files?.[0];
-  const sheets = getSelectedCcSheets();
-  const password = document.getElementById('ccXlsxPass')?.value || '';
-  const defaultTxnDate = document.getElementById('ccImportDate')?.value || '';
-  const discountPct = document.getElementById('ccImportDisc')?.value || '0';
-  if (!file || !cycleId || sheets.length === 0) return;
-  const fd = new FormData();
-  fd.append('file', file);
-  fd.append('sheets', JSON.stringify(sheets));
-  fd.append('cycle_id', String(cycleId));
-  fd.append('default_txn_date', defaultTxnDate);
-  fd.append('discount_pct', discountPct);
-  if (password) fd.append('password', password);
-  const res = await fetch('/api/cc/import-excel', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (data.success) {
-    closeModal();
-    toast(`Imported ${data.imported} credit card transaction${data.imported !== 1 ? 's' : ''}`, 'success');
-    renderCcDetail();
-  } else {
-    toast('Import failed: ' + (data.error || 'Unknown error'), 'error');
-  }
-}
-
-async function doAddCycleTxn(cycleId) {
-  const body = {
-    description: document.getElementById('ctDesc').value.trim(),
-    amount: parseFloat(document.getElementById('ctAmt').value) || 0,
-    discount_pct: parseFloat(document.getElementById('ctDisc').value) || 0,
-    txn_date: document.getElementById('ctDate').value,
-  };
-  if (!body.description || !body.amount) { toast('Description and amount required', 'warning'); return; }
-  const r = await api(`/api/cc/cycles/${cycleId}/txns`, { method: 'POST', body });
-  const addAsExpense = document.getElementById('ctAddExpense')?.checked;
-  const expenseType = parseInt(document.getElementById('ctExpType')?.value || '0', 10) || 0;
-  const expenseCategory = document.getElementById('eCategory')?.value.trim() || null;
-  if (r?.success) {
-    if (addAsExpense) {
-      await api('/api/expenses', { method: 'POST', body: {
-        item_name: body.description,
-        category: expenseCategory,
-        amount: body.amount,
-        purchase_date: body.txn_date,
-        is_extra: expenseType ? 1 : 0,
-      }});
-    }
-    closeModal();
-    toast('Transaction added' + (addAsExpense ? ' & added to expenses' : ''), 'success');
-    renderCcDetail();
-  }
-  else toast(r?.error || 'Failed', 'error');
-}
-
-async function showEditCycleTxn(txnId) {
-  const cardData = await api(`/api/cc/cards/${_ccSelectedCardId}/cycles`);
-  const found = _findCcTxnInCycles(cardData?.cycles || [], txnId);
-  const txn = found?.txn || null;
-  if (!txn) { toast('Transaction not found', 'error'); return; }
-  openModal('Edit Transaction', `
-    <div class="fg">
-      <label class="fl full">Description *<input class="fi" id="ctDesc" value="${escHtml(txn.description)}" autofocus></label>
-      <label class="fl">Amount (&#8377;) *<input class="fi" type="number" step="0.01" id="ctAmt" value="${txn.amount}"></label>
-      <label class="fl">Discount %<input class="fi" type="number" step="0.01" id="ctDisc" value="${txn.discount_pct || 0}" min="0" max="100"></label>
-      <label class="fl full">Date<input class="fi" type="date" id="ctDate" value="${normalizeInputDate(txn.txn_date) || ''}"></label>
-    </div>
-    <div class="fa">
-      <button class="btn btn-p" onclick="doEditCycleTxn(${txnId})">Update</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`);
-}
-
-async function doEditCycleTxn(txnId) {
-  const body = {
-    description: document.getElementById('ctDesc').value.trim(),
-    amount: parseFloat(document.getElementById('ctAmt').value) || 0,
-    discount_pct: parseFloat(document.getElementById('ctDisc').value) || 0,
-    txn_date: document.getElementById('ctDate').value,
-  };
-  if (!body.description || !body.amount) { toast('Description and amount required', 'warning'); return; }
-  const r = await api(`/api/cc/txns/${txnId}`, { method: 'PUT', body });
-  if (r?.success) { closeModal(); toast('Updated', 'success'); renderCcDetail(); }
-  else toast(r?.error || 'Failed', 'error');
-}
-
-async function deleteCycleTxn(txnId) {
-  if (!await confirmDialog('Delete this transaction?')) return;
-  const r = await api(`/api/cc/txns/${txnId}`, { method: 'DELETE' });
-  if (r?.success) { toast('Deleted', 'success'); renderCcDetail(); }
-  else toast(r?.error || 'Failed', 'error');
-}
-
-function showEditCycleModal(cycleId) {
-  const cycle = (_ccHistoryCycles || []).find(c => _sameId(c.id, cycleId));
-  if (!cycle) { toast('Cycle not found', 'warning'); return; }
-  const status = cycle.status === 'closed' ? 'paid' : cycle.status === 'partial' ? 'billed' : cycle.status;
-  const paidDate = cycle.paid_date || cycle.due_date || todayStr();
-  openModal('Edit Billing Cycle', `
-    <div class="fg">
-      <label class="fl">Cycle Start<input class="fi" type="date" id="csStart" value="${normalizeInputDate(cycle.cycle_start) || ''}"></label>
-      <label class="fl">Cycle End<input class="fi" type="date" id="csEnd" value="${normalizeInputDate(cycle.cycle_end) || ''}"></label>
-      <label class="fl">Due Date<input class="fi" type="date" id="csDue" value="${normalizeInputDate(cycle.due_date) || ''}"></label>
-      <label class="fl">Total Amount (&#8377;)<input class="fi" type="number" step="0.01" min="0" id="csTotal" value="${(cycle.total_amount || cycle.net_payable || 0).toFixed(2)}"></label>
-      <label class="fl">Status<select class="fi" id="csStatus" onchange="toggleCyclePaidDate()">
-        <option value="open" ${status === 'open' ? 'selected' : ''}>Open</option>
-        <option value="billed" ${status === 'billed' ? 'selected' : ''}>Billed</option>
-        <option value="paid" ${status === 'paid' ? 'selected' : ''}>Paid</option>
-      </select></label>
-      <label class="fl" id="csPaidWrap" style="${status === 'paid' ? '' : 'display:none'}">Paid Date<input class="fi" type="date" id="csPaidDate" value="${normalizeInputDate(paidDate) || ''}"></label>
-    </div>
-    <div style="background:var(--bg);border-radius:8px;padding:10px 14px;font-size:13px;margin-bottom:12px">
-      Saved discount stays at <strong>${fmtCur(cycle.total_discount || 0)}</strong>. Updating total amount recalculates payable.
-    </div>
-    <div class="fa">
-      <button class="btn btn-p" onclick="doEditCycle(${cycleId})">Update</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`);
-}
-
-async function doEditCycle(cycleId) {
-  const body = {
-    cycle_start: document.getElementById('csStart').value,
-    cycle_end:   document.getElementById('csEnd').value,
-    due_date:    document.getElementById('csDue').value,
-    total_amount: parseFloat(document.getElementById('csTotal').value) || 0,
-    status: document.getElementById('csStatus').value,
-    paid_date: document.getElementById('csStatus').value === 'paid' ? document.getElementById('csPaidDate').value : null,
-  };
-  if (!body.cycle_start || !body.cycle_end) { toast('Start and end dates required', 'warning'); return; }
-  if (body.status === 'paid' && !body.paid_date) { toast('Paid date required when status is Paid', 'warning'); return; }
-  const r = await api(`/api/cc/cycles/${cycleId}`, { method: 'PUT', body });
-  if (r?.success) { closeModal(); toast('Updated', 'success'); renderCcDetail(); }
-  else toast(r?.error || 'Failed', 'error');
-}
-
-function toggleCyclePaidDate() {
-  const status = document.getElementById('csStatus')?.value;
-  const wrap = document.getElementById('csPaidWrap');
-  if (wrap) wrap.style.display = status === 'paid' ? '' : 'none';
-}
-
-async function deleteFutureCycle(cycleId) {
-  if (!await confirmDialog('Delete this future cycle and all its transactions?')) return;
-  const r = await api(`/api/cc/cycles/${cycleId}`, { method: 'DELETE' });
-  if (r?.success) { toast('Cycle deleted', 'success'); renderCcDetail(); }
-  else toast(r?.error || 'Failed', 'error');
-}
-
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function showImportHistoryModal(cardId) {
-  const card = _findCcCardById(cardId);
-  if (!card) return;
-  const currentYear = new Date().getFullYear();
-  const years = [];
-  for (let y = currentYear - 5; y <= currentYear + 1; y++) years.push(y);
-  const yearOptions = years.map(y =>
-    `<option value="${y}" ${y === currentYear - 1 ? 'selected' : ''}>${y}</option>`
-  ).join('');
-  openModal(`Import History \u2014 ${card.card_name}`, `
-    <div style="font-size:12px;color:var(--t2);margin-bottom:14px;background:var(--bg2);border-radius:8px;padding:10px">
-      Enter the <strong>total billing cycle amount</strong> for each month. Leave blank to skip that month.
-      Existing cycles for the same period will be skipped (no duplicates).
-    </div>
-    <div style="display:flex;gap:10px;align-items:center;margin-bottom:14px">
-      <label class="fl" style="flex-direction:row;align-items:center;gap:8px;margin:0">
-        Year: <select class="fi" id="ihYear" style="width:auto" onchange="rebuildImportRows()">${yearOptions}</select>
-      </label>
-    </div>
-    <div id="ihRows" data-card-id="${cardId}"></div>
-    <div class="fa" style="margin-top:14px">
-      <button class="btn btn-p" onclick="doImportHistory(${cardId})">Import</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`,
-    { wide: true }
-  );
-  rebuildImportRows();
-}
-
-function getImportHistoryPaidDate(cardId, year, month) {
-  const card = _findCcCardById(cardId);
-  if (!card || !year || !month) return '';
-  const dueDate = new Date(year, month - 1, (card.bill_gen_day || 1) + (card.due_days || 20));
-  return `${dueDate.getFullYear()}-${String(dueDate.getMonth() + 1).padStart(2, '0')}-${String(dueDate.getDate()).padStart(2, '0')}`;
-}
-
-function rebuildImportRows() {
-  const year = parseInt(document.getElementById('ihYear')?.value);
-  if (!year) return;
-  const rowsEl = document.getElementById('ihRows');
-  const cardId = parseInt(rowsEl?.dataset.cardId);
-  const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const rows = monthNames.map((name, i) => `
-    <div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border-l)">
-      <div style="width:90px;font-size:13px;font-weight:600;color:var(--t2)">${name}</div>
-      <label class="fl" style="flex:1;margin:0;flex-direction:row;align-items:center;gap:6px">
-        <span style="font-size:13px;color:var(--t3)">&#8377;</span>
-        <input class="fi" type="number" step="0.01" min="0" placeholder="0.00" id="ihAmt_${i+1}" style="margin:0">
-      </label>
-      <label class="fl" style="margin:0;flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--t2);white-space:nowrap">
-        Paid on: <input class="fi" type="date" id="ihDate_${i+1}" value="${getImportHistoryPaidDate(cardId, year, i + 1)}" style="width:130px;margin:0">
-      </label>
-    </div>`).join('');
-  rowsEl.innerHTML = rows;
-}
-
-async function doImportHistory(cardId) {
-  try {
-    const year = parseInt(document.getElementById('ihYear')?.value);
-    if (!year) { toast('Select a year', 'warning'); return; }
-    const rows = [];
-    for (let m = 1; m <= 12; m++) {
-      const el = document.getElementById(`ihAmt_${m}`);
-      const amtVal = el ? parseFloat(el.value) : NaN;
-      if (!amtVal || amtVal <= 0) continue;
-      const dateEl = document.getElementById(`ihDate_${m}`);
-      rows.push({ year, month: m, amount: amtVal, paid_date: dateEl?.value || null });
-    }
-    if (!rows.length) { toast('Enter at least one month amount', 'warning'); return; }
-    const btn = document.querySelector('#modalContent .btn.btn-p');
-    if (btn) btn.disabled = true;
-    const r = await api('/api/cc/cycles/import', { method: 'POST', body: { card_id: cardId, rows } });
-    if (r?.success) {
-      closeModal();
-      if (r.imported > 0) {
-        toast(`Imported ${r.imported} billing cycle${r.imported !== 1 ? 's' : ''}`, 'success');
-      } else {
-        toast('No new cycles imported - all already exist or amounts were zero', 'info');
-      }
-      _ccView = 'history';
-      renderCcDetail();
-    } else {
-      toast(r?.error || 'Import failed', 'error');
-      const btn2 = document.querySelector('#modalContent .btn.btn-p');
-      if (btn2) btn2.disabled = false;
-    }
-  } catch (err) {
-    toast('Import error: ' + err.message, 'error');
-    const btn2 = document.querySelector('#modalContent .btn.btn-p');
-    if (btn2) btn2.disabled = false;
-  }
-}
-
-function renderCcMonthly(months, availYears) {
-  availYears = availYears || [];
-  const yearChips = availYears.map(y =>
-    `<button class="chip ${_ccMonthlyYear==y?'active':''}" onclick="_ccMonthlyYear=${y};renderCcDetail()">${y}</button>`
-  ).join('');
-  const yearBar = `<div class="chip-group" style="margin-bottom:16px">${yearChips || '<span style="color:var(--t3);font-size:13px">No data yet</span>'}</div>`;
-
-  if (!months.length) return yearBar + `<div style="color:var(--t3);text-align:center;padding:40px">No data for ${_ccMonthlyYear}.</div>`;
-
-  const yearTotal = months.reduce((s, m) => s + m.total_amount, 0);
-  const yearNet   = months.reduce((s, m) => s + m.net_payable, 0);
-  const yearDisc  = months.reduce((s, m) => s + m.total_discount, 0);
-
-  const maxAmt = Math.max(...months.map(m => m.net_payable), 1);
-  // Show all 12 months, fill missing with 0
-  const monthMap = {};
-  months.forEach(m => { monthMap[m.month] = m; });
-  const allMonthBars = Array.from({ length: 12 }, (_, i) => {
-    const key = `${_ccMonthlyYear}-${String(i + 1).padStart(2, '0')}`;
-    const val = monthMap[key]?.net_payable || 0;
-    const pct = Math.round(val / maxAmt * 100);
-    return `<div class="cc-month-bar">
-      <div class="cc-month-fill" style="height:${pct}%" title="${MONTHS[i]}: ${fmtCur(val)}"></div>
-      <div class="cc-month-lbl">${MONTHS[i].slice(0,3)}</div>
-    </div>`;
-  }).join('');
-
-  const rows = months.map(m => {
-    const [, mo] = m.month.split('-');
-    return `<tr>
-      <td>${MONTHS[parseInt(mo)-1]}</td>
-      <td class="td-m">${fmtCur(m.total_amount)}</td>
-      <td class="td-m" style="color:var(--green)">${m.total_discount > 0 ? fmtCur(m.total_discount) : '-'}</td>
-      <td class="td-m" style="font-weight:700">${fmtCur(m.net_payable)}</td>
-      <td class="td-m">${m.txn_count || '-'}</td>
-    </tr>`;
-  }).join('');
-
-  const _ccCardM = _findCcCardById(_ccSelectedCardId);
-  const _ccLabelM = _ccCardM ? `${_ccCardM.bank_name} ${_ccCardM.card_name}` : 'Card';
-  return `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-      <button class="btn btn-s btn-sm" onclick="downloadCcMonthlySummaryPdf(${_ccSelectedCardId},'${_ccLabelM.replace(/'/g,"\\'")}',${_ccMonthlyYear})">PDF</button>
-    </div>
-    ${yearBar}
-    <div class="cc-cycle-summary" style="margin-bottom:16px">
-      <div class="cc-cycle-stat"><div class="lbl">Year Spent</div><div class="val">${fmtCur(yearTotal)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Discount Saved</div><div class="val" style="color:var(--green)">- ${fmtCur(yearDisc)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Total Payable</div><div class="val hl">${fmtCur(yearNet)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Months Active</div><div class="val">${months.length}</div></div>
-    </div>
-    <div class="card" style="margin-bottom:16px">
-      <div class="card-title">${_ccMonthlyYear} - Monthly Spend</div>
-      <div class="cc-chart-wrap">${allMonthBars}</div>
-    </div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Month</th><th class="td-m">Total Spent</th><th class="td-m">Discount</th><th class="td-m">Payable</th><th class="td-m">Transactions</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table></div>`;
-}
-
-function renderCcYearly(years) {
-  const _ccCardY = _findCcCardById(_ccSelectedCardId);
-  const _ccLabelY = _ccCardY ? `${_ccCardY.bank_name} ${_ccCardY.card_name}` : 'Card';
-  const _ccLabelYQ = _ccLabelY.replace(/'/g, "\\'");
-  if (!years.length) return `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-      <button class="btn btn-s btn-sm" onclick="downloadCcYearlySummaryPdf(${_ccSelectedCardId},'${_ccLabelYQ}')">PDF</button>
-    </div>
-    <div style="color:var(--t3);text-align:center;padding:40px">No historical data yet.</div>`;
-
-  const grandTotal = years.reduce((s, y) => s + y.total_amount, 0);
-  const grandDisc  = years.reduce((s, y) => s + y.total_discount, 0);
-  const grandNet   = years.reduce((s, y) => s + y.net_payable, 0);
-
-  const maxAmt = Math.max(...years.map(y => y.net_payable), 1);
-  const bars = [...years].reverse().map(y => {
-    const pct = Math.round(y.net_payable / maxAmt * 100);
-    return `<div class="cc-month-bar" style="flex:1;min-width:40px;max-width:80px">
-      <div class="cc-month-fill" style="height:${pct}%" title="${y.year}: ${fmtCur(y.net_payable)}"></div>
-      <div class="cc-month-lbl">${y.year}</div>
-    </div>`;
-  }).join('');
-
-  const rows = years.map(y => `<tr>
-    <td style="font-weight:700;font-family:var(--mono)">${y.year}</td>
-    <td class="td-m">${fmtCur(y.total_amount)}</td>
-    <td class=”td-m” style=”color:var(--green)”>${y.total_discount > 0 ? fmtCur(y.total_discount) : '&mdash;'}</td>
-    <td class=”td-m” style=”font-weight:700”>${fmtCur(y.net_payable)}</td>
-    <td class=”td-m”>${y.txn_count || '&mdash;'}</td>
-    <td class="td-m">${y.cycle_count}</td>
-  </tr>`).join('');
-
-  return `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-      <button class=”btn btn-s btn-sm” onclick=”downloadCcYearlySummaryPdf(${_ccSelectedCardId},'${_ccLabelYQ}')”>&#8595; PDF</button>
-    </div>
-    <div class="cc-cycle-summary" style="margin-bottom:16px">
-      <div class="cc-cycle-stat"><div class="lbl">All-time Spent</div><div class="val">${fmtCur(grandTotal)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Total Discount</div><div class="val" style="color:var(--green)">- ${fmtCur(grandDisc)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Total Payable</div><div class="val hl">${fmtCur(grandNet)}</div></div>
-      <div class="cc-cycle-stat"><div class="lbl">Years Active</div><div class="val">${years.length}</div></div>
-    </div>
-    <div class="card" style="margin-bottom:16px">
-      <div class="card-title">Year-over-Year Spend</div>
-      <div class="cc-chart-wrap" style="align-items:flex-end;justify-content:center;gap:12px">${bars}</div>
-    </div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>Year</th><th class="td-m">Total Spent</th><th class="td-m">Discount</th><th class="td-m">Payable</th><th class="td-m">Transactions</th><th class="td-m">Cycles</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table></div>`;
-}
-
-// â”€â”€ Add / Edit Card Modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-async function showCcCardModal(id) {
-  let card = { bank_name: '', card_name: '', last4: '', expiry_month: '', expiry_year: '', bill_gen_day: 1, due_days: 20, default_discount_pct: 0, credit_limit: '' };
-  let currentCycle = null;
-  if (id) {
-    const c = _findCcCardById(id);
-    if (c) {
-      card = c;
-      currentCycle = c.currentCycle || null;
-    } else {
-      const data = await api(`/api/cc/cards/${id}/current`);
-      if (data?.card) {
-        card = data.card;
-        currentCycle = data.cycle || null;
-      }
-    }
-  }
-  openModal(id ? 'Edit Credit Card' : 'Add Credit Card', `
-    <div class="fg">
-      <label class="fl">Bank Name *<input class="fi" id="ccBank" value="${escHtml(card.bank_name)}" placeholder="e.g. HDFC, SBI, ICICI"></label>
-      <label class="fl">Card Name *<input class="fi" id="ccName" value="${escHtml(card.card_name)}" placeholder="e.g. HDFC Regalia"></label>
-      <label class="fl">Last 4 Digits *<input class="fi" id="ccLast4" value="${escHtml(card.last4)}" placeholder="1234" maxlength="4"></label>
-      <label class="fl">Expiry Month<input class="fi" type="number" id="ccExpM" value="${card.expiry_month||''}" placeholder="MM" min="1" max="12"></label>
-      <label class="fl">Expiry Year<input class="fi" type="number" id="ccExpY" value="${card.expiry_year||''}" placeholder="YYYY" min="2024" max="2040"></label>
-      <label class="fl">Bill Generation Day *<input class="fi" type="number" id="ccBillDay" value="${card.bill_gen_day||1}" min="1" max="28" placeholder="e.g. 15"></label>
-      <label class="fl">Payment Due (days after bill)<input class="fi" type="number" id="ccDueDays" value="${card.due_days||20}" min="1" max="60"></label>
-      ${currentCycle ? `<label class="fl">Current Cycle Due Date<input class="fi" type="date" id="ccCurrentDueDate" value="${currentCycle.due_date || ''}"></label>` : ''}
-      <label class="fl">Default Discount %<input class="fi" type="number" id="ccDisc" value="${card.default_discount_pct||0}" step="0.1" min="0" max="100" placeholder="0"></label>
-      <label class="fl">Credit Limit (&#8377;)<input class="fi" type="number" id="ccLimit" value="${card.credit_limit||''}" placeholder="optional"></label>
-    </div>
-    <div class="fa">
-      <button class="btn btn-p" onclick="saveCcCard(${id||'null'})">${id ? 'Update' : 'Add Card'}</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`);
-}
-
-async function saveCcCard(id) {
-  const existingCard = id ? _findCcCardById(id) : null;
-  const currentCycle = existingCard?.currentCycle || null;
-  const originalBillDay = Number(existingCard?.bill_gen_day || 1);
-  const originalDueDays = Number(existingCard?.due_days || 20);
-  const thisYear = new Date().getFullYear();
-  const maxYear = thisYear + 30;
-
-  try {
-    const bankName = document.getElementById('ccBank').value.trim();
-    const cardName = document.getElementById('ccName').value.trim();
-    const last4 = document.getElementById('ccLast4').value.trim();
-    const expiryMonth = parseIntegerField(document.getElementById('ccExpM').value, 'Expiry month', { min: 1, max: 12, required: false });
-    const expiryYear = parseIntegerField(document.getElementById('ccExpY').value, 'Expiry year', { min: thisYear - 1, max: maxYear, required: false });
-    const billDay = parseIntegerField(document.getElementById('ccBillDay').value, 'Bill generation day', { min: 1, max: 28, required: true });
-    const dueDays = parseIntegerField(document.getElementById('ccDueDays').value, 'Payment due days', { min: 1, max: 60, required: true });
-    const discountPct = parseMoneyField(document.getElementById('ccDisc').value, 'Default discount %', { min: 0, required: false }) ?? 0;
-    const creditLimit = parseMoneyField(document.getElementById('ccLimit').value, 'Credit limit', { min: 0, required: false }) ?? 0;
-
-    if (!bankName || !cardName || !last4) {
-      toast('Bank name, card name and last 4 digits are required', 'warning');
-      return;
-    }
-    if (bankName.length > 80 || cardName.length > 80) {
-      toast('Bank/Card name must be 80 characters or fewer', 'warning');
-      return;
-    }
-    if (!/^\d{4}$/.test(last4)) {
-      toast('Last 4 digits must be exactly 4 numbers', 'warning');
-      return;
-    }
-    if ((expiryMonth && !expiryYear) || (!expiryMonth && expiryYear)) {
-      toast('Provide both expiry month and expiry year together', 'warning');
-      return;
-    }
-    if (discountPct > 100) {
-      toast('Default discount cannot exceed 100%', 'warning');
-      return;
-    }
-
-    const body = {
-      bank_name: bankName,
-      card_name: cardName,
-      last4,
-      expiry_month: expiryMonth,
-      expiry_year: expiryYear,
-      bill_gen_day: billDay,
-      due_days: dueDays,
-      default_discount_pct: discountPct,
-      credit_limit: creditLimit,
-    };
-
-    const r = id
-      ? await api(`/api/cc/cards/${id}`, { method: 'PUT', body })
-      : await api('/api/cc/cards', { method: 'POST', body });
-
-    if (r?.success || r?.id) {
-      if (id && currentCycle) {
-        const currentDueDate = document.getElementById('ccCurrentDueDate')?.value || '';
-        const cycleSettingsChanged = billDay !== originalBillDay || dueDays !== originalDueDays;
-        let targetCycleId = currentCycle.id;
-        let targetCycleDueDate = currentCycle.due_date || '';
-
-        if (cycleSettingsChanged) {
-          const refreshed = await api(`/api/cc/cards/${id}/current`);
-          targetCycleId = refreshed?.cycle?.id || null;
-          targetCycleDueDate = refreshed?.cycle?.due_date || '';
-        }
-
-        if (currentDueDate && targetCycleId && currentDueDate !== targetCycleDueDate) {
-          const cycleRes = await api(`/api/cc/cycles/${targetCycleId}`, { method: 'PUT', body: { due_date: currentDueDate } });
-          if (!cycleRes?.success) {
-            toast(cycleRes?.error || 'Card updated but current cycle due date update failed', 'warning');
-          }
-        }
-      }
-      closeModal();
-      toast(id ? 'Card updated' : 'Card added', 'success');
-      const cardsData = await api('/api/cc/cards');
-      if (!cardsData?.error) _ccCards = cardsData?.cards || [];
-      const shouldRefreshOpenDetail = _ccSelectedCardId && _sameId(_ccSelectedCardId, id || r?.id);
-      if (shouldRefreshOpenDetail) {
-        await renderCcDetail();
-      } else {
-        renderCcList();
-      }
-    } else toast(r?.error || 'Failed', 'error');
-  } catch (err) {
-    toast(err?.message || 'Please check card details', 'warning');
-  }
-}
-
-async function deleteCcCard(id) {
-  if (!await confirmDialog('Delete this credit card and all its transaction history?')) return;
-  const r = await api(`/api/cc/cards/${id}`, { method: 'DELETE' });
-  if (r?.success) { toast('Card deleted', 'success'); loadCreditCards(); }
-  else toast(r?.error || 'Failed', 'error');
-}
-
-// â”€â”€ Add / Edit Transaction Modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-async function showCcTxnModal(cardId, txnId) {
-  const card = _findCcCardById(cardId) || { default_discount_pct: 0, card_name: '' };
-  let txn = { txn_date: todayStr(), description: '', amount: '', discount_pct: card.default_discount_pct };
-  if (txnId) {
-    const data = await api(`/api/cc/cards/${cardId}/current`);
-    const found = data?.txns?.find(t => _sameId(t.id, txnId));
-    if (found) txn = found;
-    else {
-      const history = await api(`/api/cc/cards/${cardId}/cycles`);
-      const historyTxn = _findCcTxnInCycles(history?.cycles || [], txnId)?.txn;
-      if (historyTxn) txn = historyTxn;
-    }
-  }
-  openModal(txnId ? 'Edit Transaction' : 'Add Transaction', `
-    <div class="fg">
-      <label class="fl">Date *<input class="fi" type="date" id="ctDate" value="${normalizeInputDate(txn.txn_date) || todayStr()}"></label>
-      <label class="fl full">Description *<input class="fi" id="ctDesc" value="${escHtml(txn.description)}" placeholder="e.g. Amazon, Grocery..."></label>
-      <label class="fl">Amount (&#8377;) *<input class="fi" type="number" step="0.01" id="ctAmt" value="${txn.amount||''}" placeholder="0.00" oninput="ccTxnPreview(${card.default_discount_pct})"></label>
-      <label class="fl">Discount % <span style="font-size:11px;color:var(--t3)">(default: ${card.default_discount_pct}%)</span><input class="fi" type="number" step="0.1" id="ctDisc" value="${txn.discount_pct||0}" min="0" max="100" oninput="ccTxnPreview()"></label>
-    </div>
-    <div id="ctPreview" style="background:var(--bg);border-radius:8px;padding:10px 14px;font-size:13px;color:var(--t2);margin:4px 0 12px">
-      Enter amount to see the card payable and discount display
-    </div>
-    ${!txnId ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t2);margin-bottom:8px;cursor:pointer">
-      <input type="checkbox" id="ctAddExpense" style="width:15px;height:15px;cursor:pointer" onchange="document.getElementById('ctExpTypeWrap').style.display=this.checked?'':'none'">
-      Also add as expense
-    </label>
-    <div id="ctExpTypeWrap" style="display:none;margin-bottom:12px">
-      <label class="fl" style="max-width:260px">Expense Type
-        <select class="fi" id="ctExpType">
-          <option value="0">Fair / Regular</option>
-          <option value="1">Extra / Non-essential</option>
-        </select>
-      </label>
-      <label class="fl" style="max-width:260px">Expense Category${expenseCategoryDatalistHtml('')}</label>
-    </div>` : ''}
-    <div class="fa">
-      <button class="btn btn-p" onclick="saveCcTxn(${cardId},${txnId||'null'})">${txnId ? 'Update' : 'Add'}</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`);
-  if (txn.amount) ccTxnPreview();
-}
-
-function ccTxnPreview() {
-  const amt  = parseFloat(document.getElementById('ctAmt')?.value) || 0;
-  const disc = parseFloat(document.getElementById('ctDisc')?.value) || 0;
-  if (!amt) { document.getElementById('ctPreview').innerHTML = 'Enter amount to see the card payable and discount display'; return; }
-  const discAmt = Math.round(amt * disc / 100 * 100) / 100;
-  const net = Math.round(amt * 100) / 100;
-  document.getElementById('ctPreview').innerHTML =
-    `Amount: <strong>${fmtCur(amt)}</strong> &nbsp;|&nbsp; Discount shown: <strong style="color:var(--green)">${fmtCur(discAmt)}</strong> &nbsp;|&nbsp; Payable: <strong style="color:var(--em)">${fmtCur(net)}</strong>`;
-}
-
-async function saveCcTxn(cardId, txnId) {
-  const body = {
-    card_id: cardId,
-    txn_date: document.getElementById('ctDate').value,
-    description: document.getElementById('ctDesc').value.trim(),
-    amount: Number(document.getElementById('ctAmt').value),
-    discount_pct: Number(document.getElementById('ctDisc').value || 0),
-  };
-  if (!body.description || !body.txn_date) { toast('Fill all required fields', 'warning'); return; }
-  if (!Number.isFinite(body.amount) || body.amount <= 0) { toast('Amount must be greater than 0', 'warning'); return; }
-  if (!Number.isFinite(body.discount_pct) || body.discount_pct < 0 || body.discount_pct > 100) { toast('Discount % must be between 0 and 100', 'warning'); return; }
-  const addAsExpense = !txnId && document.getElementById('ctAddExpense')?.checked;
-  const expenseType = parseInt(document.getElementById('ctExpType')?.value || '0', 10) || 0;
-  const expenseCategory = document.getElementById('eCategory')?.value.trim() || null;
-  const r = txnId
-    ? await api(`/api/cc/txns/${txnId}`, { method: 'PUT', body })
-    : await api('/api/cc/txns', { method: 'POST', body });
-  if (r?.success || r?.id) {
-    if (addAsExpense) {
-      await api('/api/expenses', { method: 'POST', body: {
-        item_name: body.description,
-        category: expenseCategory,
-        amount: body.amount,
-        purchase_date: body.txn_date,
-        is_extra: expenseType ? 1 : 0,
-      }});
-    }
-    closeModal();
-    toast(txnId ? 'Transaction updated' : 'Transaction added' + (addAsExpense ? ' & added to expenses' : ''), 'success');
-    renderCcDetail();
-  } else toast(r?.error || 'Failed', 'error');
-}
-
-async function deleteCcTxn(txnId) {
-  if (!await confirmDialog('Delete this transaction?')) return;
-  const r = await api(`/api/cc/txns/${txnId}`, { method: 'DELETE' });
-  if (r?.success) { toast('Deleted', 'success'); renderCcDetail(); }
-  else toast(r?.error || 'Failed', 'error');
-}
-
-// â”€â”€ Close Cycle Modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function showCloseCycleModal(cycleId, netPayable) {
-  openModal('Close Billing Cycle', `
-    <p style="color:var(--t2);font-size:13px;margin-bottom:16px">Mark this billing cycle as closed. Optionally record your payment details.</p>
-    <div class="fg">
-      <label class="fl">Amount Paid (&#8377;)<input class="fi" type="number" step="0.01" id="ccPaidAmt" value="${netPayable.toFixed(2)}" placeholder="0.00"></label>
-      <label class="fl">Payment Date<input class="fi" type="date" id="ccPaidDate" value="${todayStr()}"></label>
-    </div>
-    <div style="background:var(--bg);border-radius:8px;padding:10px 14px;font-size:13px;margin-bottom:12px">
-      Payable: <strong>${fmtCur(netPayable)}</strong>. A new billing cycle will be created automatically.
-    </div>
-    <div class="fa">
-      <button class="btn btn-p" onclick="doCloseCycle(${cycleId})">Close Cycle</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`);
-}
-
-async function doCloseCycle(cycleId) {
-  const body = {
-    paid_amount: parseFloat(document.getElementById('ccPaidAmt').value) || 0,
-    paid_date: document.getElementById('ccPaidDate').value,
-  };
-  const r = await api(`/api/cc/cycles/${cycleId}/close`, { method: 'POST', body });
-  if (r?.success) {
-    closeModal();
-    toast('Cycle closed successfully', 'success');
-    renderCcDetail();
-  } else toast(r?.error || 'Failed', 'error');
 }
 
 // â”€â”€ "Add to Credit Card" helper (called from expense/split/trip forms) â”€â”€
@@ -15568,32 +14472,44 @@ async function saveBankAddAmount(id) {
   finally { bankAddAmountBusy = false; if (button) button.disabled = false; }
 }
 
+// Edit a bank balance in place on its card. Enter saves, Escape cancels.
 function startBalanceEdit(id, currentBalance) {
   const wrap = document.getElementById(`bankBalWrap_${id}`);
   if (!wrap || wrap.querySelector('input')) return;
+  const value = Number(currentBalance ?? _findBankAccountById(id)?.balance ?? 0) || 0;
   wrap.onclick = null;
-  wrap.title = '';
+  wrap.onkeydown = null;
+  ['title', 'role', 'tabindex', 'aria-label'].forEach(name => wrap.removeAttribute(name));
+  wrap.classList.add('bk-editing');
   wrap.innerHTML = `
-    <input type="number" id="bankBalInput_${id}" class="bank-bal-input" value="${currentBalance}" step="0.01" min="0" autofocus>
-    <button class="bank-bal-btn bank-bal-save" onclick="saveInlineBalance(${id})" title="Save">&#10003;</button>
-    <button class="bank-bal-btn bank-bal-cancel" onclick="cancelBalanceEdit(${id})" title="Cancel">&#10005;</button>`;
+    <input type="number" id="bankBalInput_${id}" class="bank-bal-input" value="${value}" step="0.01" min="0" inputmode="decimal" aria-label="New balance">
+    <button type="button" class="bank-bal-btn bank-bal-save" title="Save" aria-label="Save balance">&#10003;</button>
+    <button type="button" class="bank-bal-btn bank-bal-cancel" title="Cancel" aria-label="Cancel">&#10005;</button>`;
   const input = document.getElementById(`bankBalInput_${id}`);
+  wrap.querySelector('.bank-bal-save').onclick = () => saveInlineBalance(id);
+  wrap.querySelector('.bank-bal-cancel').onclick = () => cancelBalanceEdit(id);
   input.focus();
   input.select();
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') saveInlineBalance(id);
-    if (e.key === 'Escape') cancelBalanceEdit(id);
+    if (e.key === 'Enter') { e.preventDefault(); saveInlineBalance(id); }
+    if (e.key === 'Escape') { e.preventDefault(); cancelBalanceEdit(id); }
   });
 }
 
+let bankInlineSaving = false;
 async function saveInlineBalance(id) {
   const input = document.getElementById(`bankBalInput_${id}`);
-  if (!input) return;
-  const val = parseFloat(input.value);
-  if (isNaN(val) || val < 0) { toast('Invalid amount', 'warning'); return; }
-  const r = await api(`/api/banks/${id}/balance`, { method: 'PATCH', body: { balance: val } });
-  if (r?.success) { toast('Balance updated', 'success'); loadBankAccounts(); }
-  else { toast(r?.error || 'Failed', 'error'); cancelBalanceEdit(); }
+  if (!input || bankInlineSaving) return;
+  const val = Math.round(parseFloat(input.value) * 100) / 100;
+  if (isNaN(val) || val < 0) { toast('Enter a balance of 0 or more', 'warning'); input.focus(); return; }
+  if (val === Number(_findBankAccountById(id)?.balance)) return cancelBalanceEdit(id);
+  bankInlineSaving = true;
+  input.closest('.bk-value, .bank-card-balance-wrap')?.querySelectorAll('input,button').forEach(el => { el.disabled = true; });
+  try {
+    const r = await api(`/api/banks/${id}/balance`, { method: 'PATCH', body: { balance: val } });
+    if (r?.success) { toast('Balance updated', 'success'); await loadBankAccounts(); }
+    else { toast(r?.error || 'Failed', 'error'); cancelBalanceEdit(id); }
+  } finally { bankInlineSaving = false; }
 }
 
 function cancelBalanceEdit() {
@@ -17817,42 +16733,6 @@ async function showTrackerModal(id) {
   bindModalSubmit(() => saveTracker(id || null));
 }
 
-async function showCcCardModal(id) {
-  let card = { bank_name: '', card_name: '', last4: '', expiry_month: '', expiry_year: '', bill_gen_day: 1, due_days: 20, default_discount_pct: 0, credit_limit: '' };
-  let currentCycle = null;
-  if (id) {
-    const c = _findCcCardById(id);
-    if (c) {
-      card = c;
-      currentCycle = c.currentCycle || null;
-    } else {
-      const data = await api(`/api/cc/cards/${id}/current`);
-      if (data?.card) {
-        card = data.card;
-        currentCycle = data.cycle || null;
-      }
-    }
-  }
-  openModal(id ? 'Edit Credit Card' : 'Add Credit Card', `
-    <div class="fg">
-      <label class="fl">Bank Name *<input class="fi" id="ccBank" value="${escHtml(card.bank_name)}" placeholder="e.g. HDFC, SBI, ICICI" maxlength="80"></label>
-      <label class="fl">Card Name *<input class="fi" id="ccName" value="${escHtml(card.card_name)}" placeholder="e.g. HDFC Regalia" maxlength="80"></label>
-      <label class="fl">Last 4 Digits *<input class="fi" id="ccLast4" value="${escHtml(card.last4)}" placeholder="1234" maxlength="4"></label>
-      <label class="fl">Expiry Month<input class="fi" type="number" id="ccExpM" value="${card.expiry_month || ''}" placeholder="MM" min="1" max="12"></label>
-      <label class="fl">Expiry Year<input class="fi" type="number" id="ccExpY" value="${card.expiry_year || ''}" placeholder="YYYY" min="2024" max="2040"></label>
-      <label class="fl">Bill Generation Day *<input class="fi" type="number" id="ccBillDay" value="${card.bill_gen_day || 1}" min="1" max="28" placeholder="e.g. 15"></label>
-      <label class="fl">Payment Due (days after bill)<input class="fi" type="number" id="ccDueDays" value="${card.due_days || 20}" min="1" max="60"></label>
-      ${currentCycle ? `<label class="fl">Current Cycle Due Date<input class="fi" type="date" id="ccCurrentDueDate" value="${normalizeInputDate(currentCycle.due_date) || ''}"></label>` : ''}
-      <label class="fl">Default Discount %<input class="fi" type="number" id="ccDisc" value="${card.default_discount_pct || 0}" step="0.1" min="0" max="100" placeholder="0"></label>
-      <label class="fl">Credit Limit (Rs)<input class="fi" type="number" id="ccLimit" value="${card.credit_limit || ''}" placeholder="optional"></label>
-    </div>
-    <div class="fa">
-      <button class="btn btn-p" onclick="saveCcCard(${id || 'null'})">${id ? 'Update' : 'Add Card'}</button>
-      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
-    </div>`);
-  bindModalSubmit(() => saveCcCard(id || null));
-}
-
 function showAddPaymentModal() {
   const defaultDue = `${_plannerMonth}-01`;
   openModal('Add Payment', `
@@ -19811,14 +18691,15 @@ function bankCardHtml(a, index) {
       <button class="bk-star" title="${a.is_default?'Default account':'Set as default'}" aria-label="Set as default" aria-pressed="${!!a.is_default}" ${a.is_default?'disabled':''} onclick="setDefaultBank(${id})">${bankSymbol('star')}</button>
       <button class="bk-del" title="Delete account" aria-label="Delete account" onclick="deleteBankAccount(${id})">${bankSymbol('delete')}</button>
     </div>
-    <button class="bk-value" id="bankBalWrap_${id}" title="Update balance" onclick="showUpdateBalanceModal(${id})">${fmtCur(a.balance)} ${bankSymbol('edit')}</button>
+    <div class="bk-value" id="bankBalWrap_${id}" role="button" tabindex="0" title="Click to edit balance" aria-label="Edit balance ${fmtCur(a.balance)}"
+      onclick="startBalanceEdit(${id})" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();startBalanceEdit(${id})}">${fmtCur(a.balance)} ${bankSymbol('edit')}</div>
     <div class="bk-track"><i style="width:${share}%"></i><i class="bk-hatch"></i></div>
-    <div><b class="${free<0?'bk-del':''}">${fmtCur(free)}</b> spendable · ${fmtCur(a.min_balance)} locked</div>
-    ${free < 1000 ? '<span class="bk-warning">'+(free < 0 ? 'Below minimum balance' : 'Close to minimum balance')+'</span>' : ''}
+    <div class="bk-meta"><span><b class="${free<0?'bk-del':''}">${fmtCur(free)}</b> spendable · ${fmtCur(a.min_balance)} locked</span>
+    ${free < 1000 ? '<span class="bk-warning">'+(free < 0 ? 'Below minimum' : 'Near minimum')+'</span>' : ''}</div>
     <div class="bk-bottom bk-card-actions">
       <button class="bk-primary" onclick="showBankAddAmount(${id})">+ Add / − Remove</button>
-      <button onclick="showBankTransferModal(${id})">${bankSymbol('transfer')} Transfer</button>
-      <button onclick="showBankHistoryModal(${id})">${bankSymbol('history')} History</button>
+      <button title="Transfer" onclick="showBankTransferModal(${id})">${bankSymbol('transfer')} <span>Transfer</span></button>
+      <button title="History" onclick="showBankHistoryModal(${id})">${bankSymbol('history')} <span>History</span></button>
     </div>
   </article>`;
 }

@@ -396,30 +396,51 @@ function toast(message, type = 'info', duration = 3500) {
 }
 
 // Confirm dialog replacement — centered overlay, returns a Promise
-function confirmDialog(message) {
+// message is HTML: escape user data. Options: title, confirmText, cancelText, icon (text) and tone ('whatsapp').
+function confirmDialog(message, options = {}) {
   return new Promise(resolve => {
+    const previous = document.activeElement;
     const overlay = document.createElement('div');
-    overlay.className = 'confirm-overlay';
+    overlay.className = 'confirm-overlay' + (options.tone ? ' confirm-' + options.tone : '');
     overlay.innerHTML = `
-      <div class="confirm-box">
-        <div class="confirm-icon">⚠</div>
-        <div class="confirm-msg">${message}</div>
+      <div class="confirm-box" role="alertdialog" aria-modal="true" aria-describedby="confirmMsg" ${options.title ? 'aria-labelledby="confirmTitle"' : ''}>
+        <div class="confirm-icon" aria-hidden="true">${escHtml(options.icon || '⚠')}</div>
+        ${options.title ? `<div class="confirm-title" id="confirmTitle">${escHtml(options.title)}</div>` : ''}
+        <div class="confirm-msg" id="confirmMsg">${message}</div>
         <div class="confirm-actions">
-          <button class="confirm-btn-yes">Yes, proceed</button>
-          <button class="confirm-btn-no">Cancel</button>
+          <button type="button" class="confirm-btn-yes">${escHtml(options.confirmText || 'Yes, proceed')}</button>
+          <button type="button" class="confirm-btn-no">${escHtml(options.cancelText || 'Cancel')}</button>
         </div>
       </div>`;
     document.body.appendChild(overlay);
     requestAnimationFrame(() => overlay.classList.add('confirm-show'));
 
+    let done = false;
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); }
+      else if (e.key === 'Tab') {
+        // Keep keyboard focus inside the dialog.
+        const [first, last] = [overlay.querySelector('.confirm-btn-yes'), overlay.querySelector('.confirm-btn-no')];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
     const close = (result) => {
+      if (done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
       overlay.classList.remove('confirm-show');
-      overlay.addEventListener('transitionend', () => overlay.remove(), { once: true });
+      overlay.style.pointerEvents = 'none';
+      // Remove even when transitions are disabled and transitionend never fires.
+      setTimeout(() => overlay.remove(), 260);
+      if (previous && document.contains(previous)) previous.focus?.();
       resolve(result);
     };
     overlay.querySelector('.confirm-btn-yes').onclick = () => close(true);
     overlay.querySelector('.confirm-btn-no').onclick  = () => close(false);
     overlay.addEventListener('click', e => { if (e.target === overlay) close(false); });
+    document.addEventListener('keydown', onKey, true);
+    overlay.querySelector('.confirm-btn-yes').focus();
   });
 }
 
@@ -483,3 +504,29 @@ function closeModal(e) {
 }
 setCurrencyPrefs(window.__currencyPrefs);
 startMojibakeRepairObserver();
+
+function whatsappTemplateBadge(title,info) {
+  const tone=info?.approved ? 'ready' : ['review','blocked'].includes(info?.tone) ? info.tone : 'review';
+  const icon={ready:'🟢',review:'🟡',blocked:'🔴'}[tone];
+  const effect={ready:'Ready to send',review:'Sending disabled until Meta approves it.',
+    blocked:'Sending disabled. Fix the template in WhatsApp Manager.'}[tone];
+  return `<div class="wc-template ${tone}" data-tone="${tone}">
+    <strong><span aria-hidden="true">${icon}</span> ${escHtml(title)} · ${escHtml(info?.label || 'Unable to verify')}</strong>
+    <small>${info ? escHtml(info.name+' ('+info.language+')') : ''}</small>
+    <small>${effect} ${escHtml(info?.reason || '')}</small>
+  </div>`;
+}
+
+function whatsappConfirm(title,html,confirmText) {
+  return confirmDialog(html,{title,confirmText,cancelText:'Cancel',icon:'💬',tone:'whatsapp'});
+}
+
+// Why a Cloud API send button is disabled, in the order the user has to fix it. Empty means sendable.
+function whatsappSendBlocker(info,consent,lastStatus) {
+  if (!info?.approved) return info?.tone==='blocked'
+    ? 'Template '+String(info.label||'unavailable').toLowerCase()+'. Fix it in WhatsApp Manager.'
+    : 'Waiting for Meta to approve the template. Sending turns on automatically.';
+  if (!consent) return 'Record consent to enable sending.';
+  if (['queued','sending'].includes(lastStatus)) return 'Sending now. Refresh for the result.';
+  return '';
+}
