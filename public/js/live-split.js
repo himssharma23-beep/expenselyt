@@ -3572,7 +3572,7 @@
       return `<div class="ls-row friend-card" data-side="${side}">
         ${normalizeAvatarUrl(row.linked_user_avatar_url)?renderAvatarPreviewTrigger(row.name,row.linked_user_avatar_url):`<span class="ls-avatar" style="background:${color}">${splitInitials(row.name)}</span>`}
         <button class="ls-person" onclick="liveSplitOpenDetails('${ref}')"><strong>${name}</strong>
-          <span>${side==='get'?'Owes you':side==='owe'?'You owe':'All settled'}</span></button>
+          <span>${side==='get'?'Owes you':side==='owe'?'You owe':'All settled'}</span>${waLastLine(id)}</button>
         <div class="ls-amount">${fmtCur(Math.abs(amount))}<div class="ls-meter"><i style="width:${Math.abs(amount)/max*100}%"></i></div></div>
         <div class="ls-actions">
           ${id>0?`<button class="ls-icon" aria-label="Voice split" title="Voice split" onclick="liveSplitOpenVoiceForFriend(${id})">${splitIcon('mic')}</button>`:''}
@@ -3673,6 +3673,7 @@
     }
     const owe = data.kind === 'owe';
     if (data.sent) {
+      loadWhatsAppCloudStatus();
       const status = data.sent.status;
       if (status === 'accepted') toast((owe ? 'WhatsApp message sent to ' : 'WhatsApp reminder sent to ') + data.friend.name + '.', 'success');
       else if (status === 'failed') toast('WhatsApp did not accept the message' + (data.sent.error_code ? ' (error ' + data.sent.error_code + ')' : '') + '.', 'error');
@@ -3709,7 +3710,7 @@
       ${data.blocker ? `<small class="wc-blocker">${escHtml(data.blocker)}</small>` : ''}
       ${data.history.length ? `<details><summary>History · ${data.history.length}</summary>${data.history.map(h => `<div class="wc-row"><div>${escHtml(formatLiveSplitMoney(h.amount, h.currency))} · ${h.kind === 'owe' ? 'I owe you' : 'reminder'}
         <small>${escHtml(new Date(h.created_at).toLocaleString())} · ${h.source === 'linked' ? 'their number' : 'saved number'}</small></div>
-        <b>${escHtml(h.status)} ${escHtml(h.error_code || '')}</b></div>`).join('')}</details>` : ''}
+        ${typeof waStatusHtml === 'function' ? waStatusHtml(h.status, h.status === 'accepted' ? null : h.updated_at, h.error_code) : `<b>${escHtml(h.status)} ${escHtml(h.error_code || '')}</b>`}</div>`).join('')}</details>` : ''}
       <div class="modal-foot">
         <button class="btn btn-s" onclick="closeModal()">Close</button>
         ${manualLink}
@@ -4240,7 +4241,8 @@
         <div class="ls-line"><div><div class="ls-caption">Live Split · Net balance (${totals.currency})</div>
           <div class="ls-net summary-amount ${totals.net<0?'ls-red':''}">${money(totals.net)}</div>
           ${escHtml(title)}${totals.complete && multi?' · Converted using saved rates':''}</div>
-          <div class="ls-actions"><button onclick="liveSplitOpenPaymentManager()">${splitIcon('wallet')} Payment manager</button>
+          <div class="ls-actions"><button hidden data-wa-inbox="live_split" data-wa-id="0" onclick="openWhatsAppInbox('live_split',0,'Messages to Live Split friends')">${splitIcon('whatsapp')} WhatsApp log<b class="wai-badge" hidden></b></button>
+            <button onclick="liveSplitOpenPaymentManager()">${splitIcon('wallet')} Payment manager</button>
             <button onclick="liveSplitOpenCreate()">+ Add split</button></div></div>
         <div class="ls-stats">${[['You’ll get back',totals.oweToMe,get],['You owe',totals.iOwe,owe]].map(([label,value,count])=>`<div>
           <div class="ls-caption">${label}</div><b>${money(value)}</b> <span>${count} friend${count===1?'':'s'}</span></div>`).join('')}</div>
@@ -4264,6 +4266,7 @@
       </div>
     </div>`;
     filterFriends();
+    if (typeof refreshWhatsAppInboxButtons === 'function') refreshWhatsAppInboxButtons(main);
     activateCurrency(previous || preferred);
     if (!main.dataset.liveSplitCurrencyEvents) {
       main.dataset.liveSplitCurrencyEvents = 'true';
@@ -4344,13 +4347,24 @@
     }
   }
 
+  // The latest WhatsApp Cloud message to this friend and whether it was read.
+  function waLastLine(friendId) {
+    const last = friendId > 0 && state.waCloud?.last_by_friend?.[String(friendId)];
+    if (!last || typeof waStatusHtml !== 'function') return '';
+    const what = last.kind === 'owe' ? 'I owe you' : 'Reminder';
+    const when = new Date(last.created_at);
+    const day = Number.isNaN(when.getTime()) ? '' : when.toLocaleDateString('en-IN', { day:'2-digit', month:'short' });
+    const changed = last.status === 'accepted' ? '' : new Date(last.updated_at).toLocaleString();
+    return `<span class="ls-wa-last" title="${escHtml('Latest WhatsApp message' + (changed ? ' · ' + waStatusInfo(last.status).label + ' ' + changed : ''))}">${splitIcon('whatsapp')} ${what}${day ? ' · ' + escHtml(day) : ''} · ${waStatusHtml(last.status)}</span>`;
+  }
+
   // Cloud API reminders appear only when the server and the user's plan allow them.
   async function loadWhatsAppCloudStatus() {
     const result = await api('/api/live-split/whatsapp');
-    const before = !!state.waCloud?.available;
+    const before = JSON.stringify([!!state.waCloud?.available, state.waCloud?.last_by_friend || {}]);
     state.waCloud = result?.success ? result : null;
     // Re-render only while the Live Split friend list is still on screen.
-    if (!!state.waCloud?.available !== before && document.querySelector('#main .ls-friends')) renderMain();
+    if (JSON.stringify([!!state.waCloud?.available, state.waCloud?.last_by_friend || {}]) !== before && document.querySelector('#main .ls-friends')) renderMain();
   }
 
   function toggleParticipant(id) {

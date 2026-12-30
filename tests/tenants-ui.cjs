@@ -10,7 +10,7 @@ test('Tenant dashboard, bill drafts and filters',async t=>{
  await p.setOfflineMode(true);
  await p.setContent('<div id="main"></div><div id="modalOverlay" class="overlay" style="display:none"><div id="modalContent"></div></div>');
  for(const name of ['app','tenants','society-forms'])await p.addStyleTag({path:path.resolve(__dirname,'../public/css/'+name+'.css')});
- for(const name of ['utils','app','tenant-invoice-summary','tenants'])await p.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
+ for(const name of ['utils','whatsapp-inbox','app','tenant-invoice-summary','tenants'])await p.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
  await p.addStyleTag({content:'* {animation:none!important;transition:none!important}'});
  await p.evaluate(()=>{
    window.currentMonthStr=()=> '2026-12';

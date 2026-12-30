@@ -170,7 +170,7 @@ async function panel(user,building,month,action) {
     } else invalid('Unknown WhatsApp action.');
   }
   const {rows:[settings]}=await query('SELECT * FROM tenant_wa_settings WHERE building_id=$1',[building]);
-  const {rows:history}=await query(`SELECT id,tenant_id,invoice_id,kind,attempt,status,error_code,amount,created_at,right(phone,4) suffix
+  const {rows:history}=await query(`SELECT id,tenant_id,invoice_id,kind,attempt,status,error_code,amount,created_at,updated_at,right(phone,4) suffix
     FROM tenant_wa_delivery WHERE building_id=$1 AND month_key=$2 ORDER BY created_at DESC`,[building,month]);
   return {enabled:true,templateStatus,queued,kinds:kinds(),invoices:!!settings?.invoice_since,receipts:!!settings?.receipt_since,
     day:settings?.reminder_day||0,history,rows:rows.map(r=>({id:r.tid,name:r.tenant_name,unit:r.room_label,

@@ -216,7 +216,7 @@ async function panel(userId, friendIdRaw, action = null, currency = '') {
   const [templateStatus, access, balance] = await Promise.all([
     checks.statuses(templates, !action || sending), planAccess(userId), balanceFor(userId, friend, currency)]);
   const kind = kindOf(balance.amount);
-  const historyFor = async () => (await query(`SELECT id, kind, status, error_code, amount, currency, source, created_at
+  const historyFor = async () => (await query(`SELECT id, kind, status, error_code, amount, currency, source, created_at, updated_at
     FROM live_split_wa_delivery WHERE user_id=$1 AND live_split_friend_id=$2 ORDER BY created_at DESC LIMIT 10`,
     [userId, friendId])).rows;
   let history = await historyFor();
@@ -265,13 +265,19 @@ async function panel(userId, friendIdRaw, action = null, currency = '') {
 async function status(userId) {
   if (!serverEnabled()) return { server: false, available: false };
   await ensure();
-  const [{ rows: [row] }, access] = await Promise.all([
+  const [{ rows: [row] }, access, { rows: latest }] = await Promise.all([
     query(`SELECT u.mobile, o.phone AS optin_phone FROM users u LEFT JOIN user_wa_friend_optin o ON o.user_id=u.id WHERE u.id=$1`, [userId]),
     planAccess(userId),
+    // The latest message to each friend, so the friend list can show whether it was read.
+    query(`SELECT DISTINCT ON (live_split_friend_id) live_split_friend_id AS friend_id, kind, status, created_at, updated_at
+      FROM live_split_wa_delivery WHERE user_id=$1 AND live_split_friend_id IS NOT NULL AND status<>'cancelled'
+      ORDER BY live_split_friend_id, created_at DESC`, [userId]),
   ]);
   const phone = normalizePhone(row?.mobile);
   return {
     server: true, available: access.enabled, access,
+    last_by_friend: Object.fromEntries(latest.map(r => [String(r.friend_id),
+      { kind: r.kind, status: r.status, created_at: r.created_at, updated_at: r.updated_at }])),
     optin: { opted_in: !!phone && phone === row?.optin_phone, mobile_valid: !!phone, mobile_suffix: phone.slice(-4),
       mobile_changed: !!row?.optin_phone && phone !== row.optin_phone },
   };

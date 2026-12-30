@@ -1628,6 +1628,7 @@ function renderTenantsPage() {
           <div><h2>${escHtml(selectedBuilding.name)}</h2><small>${escHtml(selectedBuilding.address||'Address not added')}</small></div>
           <button onclick="showTenantBuildingModal(${Number(selectedBuilding.id)})">Edit</button></div>
         <button class="tn-green" onclick="openTenantDrafts()">WhatsApp bills</button>
+        <button hidden data-wa-inbox="tenant" data-wa-id="${Number(selectedBuilding.id)}" data-name="${escHtml(selectedBuilding.name||'')}" onclick="openWhatsAppInbox('tenant',${Number(selectedBuilding.id)},this.dataset.name)">Replies<b class="wai-badge" hidden></b></button>
         <button onclick="showTenantRoomModal()">+ Room</button>
         <button class="tn-white" onclick="showTenantRecordModal()">＋ Tenant</button>
       </div>
@@ -1639,6 +1640,7 @@ function renderTenantsPage() {
   const rail=main.querySelector('.tenant-ledger-tab-set');
   if(rail && rail.scrollWidth>rail.clientWidth)rail.scrollLeft=rail.querySelector('[aria-pressed=true]').offsetLeft-rail.offsetLeft;
   bindTenantsPageInteractions(main);
+  if (selectedBuilding && typeof refreshWhatsAppInboxButtons === 'function') refreshWhatsAppInboxButtons(main);
   if (_tenantPageTab === 'inverters' && selectedBuilding) showTenantInverterMeters(selectedBuilding.id);
 }
 
@@ -3381,7 +3383,7 @@ function tenantCloudPanel(root,buildingId,tenantId,manualMonth) {
   const panel=root.querySelector('#waCloud'), mode=root.querySelector('#tn-cloud-mode');
   const manual=root.querySelector('#tn-manual');
   const labels={invoice:'Invoice PDF',receipt:'Payment receipt',reminder:'Balance reminder'};
-  let month,kind,busy=false;
+  let month,kind,busy=false,notReadOnly=false;
   mode.onclick=()=>{
     manual.hidden=!manual.hidden;
     panel.hidden=!manual.hidden;
@@ -3418,6 +3420,8 @@ function tenantCloudPanel(root,buildingId,tenantId,manualMonth) {
     const last=r=>history.find(h=>h.invoice_id===r.invoice_id && h.kind===kind &&
       (kind!=='receipt'||Number(h.amount)===r.amounts.receipt));
     const ids=rows.filter(r=>r.consent && r.amounts[kind]!=null && !last(r)).map(r=>r.invoice_id);
+    // Latest message of the chosen type per tenant this month (history is newest first).
+    const status=waStatusSummary(rows.map(last).filter(Boolean).map(h=>h.status));
     const note=!action?'':action.type==='send'||action.type==='bulk'?data.queued+' queued. Refresh to check delivery.':'Saved.';
     panel.innerHTML=`
       <div class="wc-row">
@@ -3440,21 +3444,30 @@ function tenantCloudPanel(root,buildingId,tenantId,manualMonth) {
       <small>Record consent only after the tenant agrees. Reply STOP to opt out. Bulk delivery skips previous attempts.</small>
       <div class="wc-row"><div><b>${labels[kind]}</b></div>
         <button class="btn btn-p" id="tw-bulk" ${data.templateStatus?.[kind]?.approved && ids.length?'':'disabled'}>Send eligible (${ids.length})</button></div>
+      ${status.html?`<div class="wc-status-bar"><b>${escHtml(labels[kind])} · ${escHtml(tenantMonthLabel(month))}</b>${status.html}
+        <label><input type="checkbox" id="tw-notread" ${notReadOnly?'checked':''} ${status.notRead?'':'disabled'}> Not read yet (${status.notRead})</label>
+        <small>Blue ✓✓ means read. Delivered but not read can also mean the tenant has read receipts turned off.</small></div>`:''}
       <details><summary>History · ${history.length} attempts</summary>
       ${history.map(h=>`<div class="wc-row"><div>${escHtml(rows.find(r=>r.id===h.tenant_id)?.name||'Tenant')} · …${escHtml(h.suffix)}
         <small>${labels[h.kind]} · ${fmtCur(h.amount)} · ${new Date(h.created_at).toLocaleString()}</small></div>
-        <b>${escHtml(h.status)} ${escHtml(h.error_code||'')}</b></div>`).join('')}</details>
+        ${waStatusHtml(h.status,h.updated_at,h.error_code)}</div>`).join('')}</details>
       ${rows.map((r,i)=>{
         const prev=last(r), due=r.amounts[kind]!=null;
         const blocker=due?whatsappSendBlocker(data.templateStatus?.[kind],r.consent,prev?.status):'';
-        return `<div class="wc-row"><div><b>${escHtml(r.name)}</b> · ${escHtml(r.unit)}
+        return `<div class="wc-row" data-member-status="${escHtml(prev?.status||'')}"><div><b>${escHtml(r.name)}</b> · ${escHtml(r.unit)}
           <small>…${escHtml(r.suffix)} · ${due?fmtCur(r.amounts[kind]):escHtml(r.reason||'No matching balance')}</small>
-          ${prev?`<small>Attempt ${prev.attempt} · ${escHtml(prev.status)}</small>`:''}
+          ${prev?`<small>Attempt ${prev.attempt} · ${waStatusHtml(prev.status,prev.updated_at,prev.error_code)}</small>`:''}
           ${blocker?`<small class="wc-blocker">${escHtml(blocker)}</small>`:''}</div>
           <button class="btn btn-s" data-allow="${i}" ${r.suffix?'':'disabled'}>${r.consent?'Revoke consent':'Record consent'}</button>
           <button class="btn btn-p" data-deliver="${i}" ${!due||blocker?'disabled':''} ${blocker?'title="'+escHtml(blocker)+'"':''}>${prev?'Resend':'Send'}</button></div>`;
       }).join('')||'No active tenants.'}`;
     const find=q=>panel.querySelector(q);
+    const applyFilter=()=>panel.querySelectorAll('[data-member-status]').forEach(row=>
+      row.toggleAttribute('data-wa-hide',notReadOnly && !WA_NOT_READ.includes(row.dataset.memberStatus)));
+    const notRead=find('#tw-notread');
+    if(notRead) notRead.onchange=()=>{notReadOnly=notRead.checked;applyFilter();};
+    if(!status.notRead) notReadOnly=false;
+    applyFilter();
     find('input[type=month]').onchange=e=>{if(e.target.value){month=e.target.value;load();}else e.target.value=month;};
     find('select').onchange=e=>{kind=e.target.value;render(data);};
     find('#tw-refresh').onclick=()=>load();

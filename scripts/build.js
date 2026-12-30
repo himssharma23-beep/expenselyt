@@ -27,6 +27,8 @@ const filesToCheck = [
   'utils/tenant-whatsapp.js',
   'utils/live-split-whatsapp.js',
   'public/js/society-reminders.js',
+  'public/js/whatsapp-inbox.js',
+  'utils/whatsapp-inbox.js',
   'routes/whatsapp-verification.js',
   'utils/shared-pdf-html.js',
   'public/js/trip-detail-model.js',

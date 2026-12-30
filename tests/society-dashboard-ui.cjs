@@ -14,7 +14,7 @@ test('society dashboard uses real entry forms and fits phone and desktop widths'
   await page.setContent('<div id="main"></div><div id="modalOverlay" style="display:none"><div id="modalContent"></div></div>');
   const asset = file => path.resolve(__dirname, '../public', file);
   for (const name of ['app', 'society-forms', 'societies']) await page.addStyleTag({ path: asset('css/' + name + '.css') });
-  for (const name of ['utils', 'society-forms', 'society-reminders', 'app']) await page.addScriptTag({ path: asset('js/' + name + '.js') });
+  for (const name of ['utils', 'society-forms', 'society-reminders', 'whatsapp-inbox', 'app']) await page.addScriptTag({ path: asset('js/' + name + '.js') });
   await page.evaluate(() => {
     const members = [
       { id: 1, member_name: 'Member A', selected_month_amount: 700 },

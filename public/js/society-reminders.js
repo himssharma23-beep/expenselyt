@@ -299,7 +299,7 @@ function societyCloudPanel(modal, path) {
   const panel = modal.querySelector('#waCloud');
   const mode = modal.querySelector('#waMode');
   const month = new URLSearchParams(path.split('?')[1] || '').get('month') || '';
-  let busy = false;
+  let busy = false, notReadOnly = false;
   mode.onclick = () => {
     panel.hidden = !panel.hidden;
     mode.textContent = panel.hidden ? 'Cloud API · reminders & receipts' : '← Manual WhatsApp';
@@ -330,6 +330,9 @@ function societyCloudPanel(modal, path) {
 
   function render(data,action) {
     const latest = m => data.history.find(h=>h.member_id===m.id && h.kind===m.kind);
+    // History is newest first, so this is the last message of any kind this month.
+    const latestAny = m => data.history.find(h=>h.member_id===m.id);
+    const status = waStatusSummary(data.members.map(latestAny).filter(Boolean).map(h=>h.status));
     const ids = data.members.filter(m=>m.consent && m.kind==='reminder' && !latest(m)).map(m=>m.id);
     const names = new Map(data.members.map(m=>[m.id,m.name]));
     const note = action ? (['bulk','send'].includes(action.type) ? data.queued+' queued. Refresh for delivery updates.' : 'Saved.') : '';
@@ -355,17 +358,20 @@ function societyCloudPanel(modal, path) {
         <button class="btn btn-p" id="wcBulk" ${data.templateStatus?.reminder?.approved && ids.length?'':'disabled'}>Remind all eligible (${ids.length})</button>
       </div>
       <div role="status">${note}</div>
+      ${status.html ? `<div class="wc-status-bar"><b>${escHtml(societyMonthLabel(month))} · last message per member</b>${status.html}
+        <label><input type="checkbox" id="wcNotRead" ${notReadOnly?'checked':''} ${status.notRead?'':'disabled'}> Not read yet (${status.notRead})</label>
+        <small>Blue ✓✓ means read. Delivered but not read can also mean the member has read receipts turned off.</small></div>` : ''}
       <details><summary>API history · ${data.history.length} attempts</summary>
         ${data.history.map(h=>`<div class="wc-row"><div>${escHtml(names.get(h.member_id)||'Member')} · …${escHtml(h.suffix)} · ${escHtml(h.kind)} · ${fmtCur(h.amount)}
-          <small>${new Date(h.created_at).toLocaleString()}</small></div><b>${escHtml(h.status)} ${escHtml(h.error_code||'')}</b></div>`).join('')}
+          <small>${new Date(h.created_at).toLocaleString()}</small></div>${waStatusHtml(h.status,h.updated_at,h.error_code)}</div>`).join('')}
       </details>
       ${data.members.map((m,i)=>{
-        const last = latest(m);
+        const last = latest(m), shown = last || latestAny(m);
         const blocker = m.kind ? whatsappSendBlocker(data.templateStatus?.[m.kind],m.consent,last?.status) : '';
-        return `<div class="wc-row">
+        return `<div class="wc-row" data-member-status="${escHtml(latestAny(m)?.status || '')}">
           <div><b>${escHtml(m.name)}</b> · ${escHtml(m.unit)}
             <small>${m.suffix?'…'+escHtml(m.suffix):'Add an Indian mobile number'} · ${m.kind?m.kind+' '+fmtCur(m.amount):m.missingDate?'Payment date missing':m.manual?'Manually confirmed':'No message due'}</small>
-            ${last?`<small>Attempt ${last.attempt} · ${escHtml(last.status)}</small>`:''}
+            ${shown?`<small>${escHtml(shown.kind)} · attempt ${shown.attempt} · ${waStatusHtml(shown.status,shown.updated_at,shown.error_code)}</small>`:''}
             ${blocker?`<small class="wc-blocker">${escHtml(blocker)}</small>`:''}
           </div>
           <button class="btn btn-s" data-consent="${i}" ${m.suffix?'':'disabled'}>${m.consent?'Revoke consent':'Record consent'}</button>
@@ -373,6 +379,12 @@ function societyCloudPanel(modal, path) {
         </div>`;
       }).join('')}`;
     const find = selector => panel.querySelector(selector);
+    const applyFilter = () => panel.querySelectorAll('[data-member-status]').forEach(row =>
+      row.toggleAttribute('data-wa-hide', notReadOnly && !WA_NOT_READ.includes(row.dataset.memberStatus)));
+    const notRead = find('#wcNotRead');
+    if (notRead) notRead.onchange = () => { notReadOnly = notRead.checked; applyFilter(); };
+    if (!status.notRead) notReadOnly = false;
+    applyFilter();
     find('#wcDay').value = data.day;
     find('#wcReceipt').checked = data.receipts;
     find('#wcSave').onclick = async () => {

@@ -14,7 +14,7 @@ test('Live Split WhatsApp Cloud messages: consent, number, send, limits and I ow
   await page.setContent('<div id="main"></div><div id="modalOverlay" style="display:none"><div id="modalContent"></div></div>');
   for(const name of ['app','society-forms','live-split'])await page.addStyleTag({path:path.resolve(__dirname,'../public/css/'+name+'.css')});
   await page.addStyleTag({content:'*{animation:none!important;transition:none!important}'});
-  for(const name of ['utils','live-split-currency','live-split-bulk-edit','live-split'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
+  for(const name of ['utils','whatsapp-inbox','live-split-currency','live-split-bulk-edit','live-split'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
   await page.evaluate(async()=>{
     window._currentUser={id:1,display_name:'Test',currency_code:'INR'};
     window._liveSplitAccess={nudge:{enabled:false}};
@@ -30,7 +30,8 @@ test('Live Split WhatsApp Cloud messages: consent, number, send, limits and I ow
       recipient:contact?{source:'contact',suffix:contact}:null,contact:contact?{suffix:contact}:null,linked_opted_in:false,
       blocker:contact?(history.length?'You can message the same friend 1 time per day on your plan.':''):'Add their WhatsApp number with their consent.',history});
     window.api=async(url,opts={})=>{
-      if(url==='/api/live-split/whatsapp')return {success:true,server:true,available:true,access};
+      if(url==='/api/live-split/whatsapp')return {success:true,server:true,available:true,access,
+        last_by_friend:{2:{kind:'owe',status:'read',created_at:'2026-12-20T10:00:00Z',updated_at:'2026-12-20T11:00:00Z'}}};
       if(url.startsWith('/api/live-split/friends/1/whatsapp')){
         window.calls.push([url,opts.body||null]);
         if(opts.body?.type==='contact'){contact=opts.body.phone.slice(-4);}
@@ -56,9 +57,14 @@ test('Live Split WhatsApp Cloud messages: consent, number, send, limits and I ow
   });
   // The Cloud option appears in both directions: Anika owes you, you owe Ravi.
   await page.waitForSelector('button.ls-whatsapp');
+  // The list re-renders once the latest WhatsApp statuses arrive.
+  await page.waitForSelector('.ls-friends .ls-wa-last');
   assert.deepEqual(await page.$$eval('.ls-friends button.ls-whatsapp',els=>els.map(e=>[e.getAttribute('onclick'),e.getAttribute('aria-label')])),
     [['liveSplitOpenWhatsApp(1)','WhatsApp reminder for Anika'],['liveSplitOpenWhatsApp(2)','WhatsApp message to Ravi']]);
   assert.equal(await page.$$eval('.ls-friends a.ls-whatsapp',els=>els.length),0);
+  // The friend list shows the latest WhatsApp message and whether it was read.
+  assert.deepEqual(await page.$$eval('.ls-friends .ls-wa-last',els=>els.map(e=>e.textContent.replace(/\s+/g,' ').trim())),
+    ['I owe you · 20 Dec · ✓✓Read']);
 
   await page.click('button.ls-whatsapp[onclick="liveSplitOpenWhatsApp(1)"]');
   await page.waitForSelector('#lsWaPhone');

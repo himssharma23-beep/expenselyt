@@ -142,7 +142,7 @@ async function panel(userId, society, month, action) {
       queued = await enqueue(society,row,(last?.attempt || 0)+1);
     } else invalid('Unknown WhatsApp action.');
   }
-  const {rows:history} = await query(`SELECT id,member_id,kind,status,attempt,created_at,amount,error_code,right(phone,4) suffix
+  const {rows:history} = await query(`SELECT id,member_id,kind,status,attempt,created_at,updated_at,amount,error_code,right(phone,4) suffix
     FROM society_wa_delivery WHERE society_id=$1 AND month_key=$2 ORDER BY created_at DESC`,[society,month]);
   const {rows:[settings]} = await query('SELECT reminder_day,receipts_since FROM society_wa_settings WHERE society_id=$1',[society]);
   return {enabled:true,templateStatus, queued, history, day:settings?.reminder_day || 0, receipts:!!settings?.receipts_since,
@@ -225,6 +225,9 @@ async function webhook(req,res) {
     for (const entry of payload.entry) for (const change of entry.changes || []) {
       const v = change.value;
       if (change.field!=='messages' || v?.metadata?.phone_number_id!==sender) continue;
+      // Keep every reply for the owner's inbox. A storage failure must not block opt-outs or statuses.
+      await require('./whatsapp-inbox').record(v,tables)
+        .catch(err => console.error('[whatsapp-inbox] could not store reply:', err?.message || err));
       for (const m of v.messages || []) {
         if (/^(stop|unsubscribe)$/i.test((m.text?.body||'').trim())) {
           if (tables.society) await query('DELETE FROM society_wa_consent WHERE phone=$1',[m.from]);

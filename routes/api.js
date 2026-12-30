@@ -12829,6 +12829,31 @@ async function societyWhatsAppPanel(req, res) {
 router.get('/societies/:id/whatsapp-cloud', societyWhatsAppPanel);
 router.post('/societies/:id/whatsapp-cloud', societyWhatsAppPanel);
 
+// Replies sent to the WhatsApp Cloud API number, shown to the society or building owner.
+function whatsAppInboxRoute(portal, prepare, scopeOf = (req) => req.params.id) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      if (prepare) await prepare();
+      const data = await require('../utils/whatsapp-inbox').inbox(portal, req.session.userId, scopeOf(req), {
+        action: req.method === 'POST' ? req.body : null,
+        countOnly: req.method === 'GET' && req.query.count === '1',
+      });
+      res.json({ success: true, ...data });
+    } catch (error) {
+      const invalid = error.statusCode === 400;
+      res.status(invalid ? 400 : 500).json({ error: invalid ? error.message : 'Unable to load WhatsApp replies.' });
+    }
+  };
+}
+router.get('/societies/:id/whatsapp-inbox', whatsAppInboxRoute('society'));
+router.post('/societies/:id/whatsapp-inbox', whatsAppInboxRoute('society'));
+router.get('/tenants/buildings/:id/whatsapp-inbox', whatsAppInboxRoute('tenant', () => pgTenantDb.ensureTenantTables()));
+router.post('/tenants/buildings/:id/whatsapp-inbox', whatsAppInboxRoute('tenant', () => pgTenantDb.ensureTenantTables()));
+// Live Split: the user's own messages to friends and their replies.
+router.get('/live-split/whatsapp-inbox', whatsAppInboxRoute('live_split', null, (req) => req.session.userId));
+router.post('/live-split/whatsapp-inbox', whatsAppInboxRoute('live_split', null, (req) => req.session.userId));
+
 router.post('/societies/:id/members', async (req, res) => {
   try {
     const member = await Promise.resolve(pgCoreDb.addSocietyMember(req.session.userId, req.params.id, req.body || {}));
