@@ -467,7 +467,7 @@
         <label class="fl">Paid on<input class="fi" type="date" id="plnPayDate" value="${today()}"></label>
         ${item.kind === 'emi' ? '<label class="fl">Note<input class="fi" id="plnPayNote" maxlength="240" placeholder="optional"></label>' : ''}
       </div>
-      ${accounts.length ? `<div class="pln-flabel">Deduct from</div><div class="pln-bchips" id="plnPayBanks">${chips}</div>` : '<div class="pln-hint is-warn">Add a bank account first. Payments are taken from a bank balance.</div>'}
+      ${accounts.length ? `<div class="pln-flabel">Deduct from</div><div class="pln-bchips" id="plnPayBanks">${chips}</div>` : '<div class="pln-hint">No bank account added, so this is recorded as paid without changing any bank balance.</div>'}
       <div class="pln-hint" id="plnPayHint"></div>
       <div class="emt-pay-actions">
         <button class="btn btn-p" id="plnPayGo">Pay</button>
@@ -512,7 +512,9 @@
     const amt = r2(parseFloat(document.getElementById('plnPayAmt')?.value));
     const date = document.getElementById('plnPayDate')?.value || today();
     if (!(amt > 0)) { toast('Enter an amount greater than 0', 'warning'); return; }
-    if (!bankId) { toast('Pick a bank to deduct from', 'warning'); return; }
+    // A bank is needed only when the user has one; without banks the payment is just recorded.
+    const hasBanks = (view.raw?.accounts || []).length > 0;
+    if (!bankId && hasBanks) { toast('Pick a bank to deduct from', 'warning'); return; }
     const total = r2(item.paid + amt);
     busy = true;
     let r;
@@ -533,7 +535,7 @@
   async function undoPay(item) {
     if (item.kind === 'card') return;
     const bank = item.bankId ? (view.raw.accounts || []).find(a => Number(a.id) === item.bankId) : null;
-    const ok = await confirmDialog(`Mark ${item.name} as unpaid? ${cur0(item.paid)} goes back to ${bank ? bank.bank_name : 'the bank'}.`);
+    const ok = await confirmDialog(bank ? `Mark ${item.name} as unpaid? ${cur0(item.paid)} goes back to ${bank.bank_name}.` : `Mark ${item.name} as unpaid?`);
     if (!ok) return;
     const r = item.kind === 'emi'
       ? await api(`/api/emi/installments/${item.id}/pay`, { method: 'PUT', body: { paid_amount: 0, paid_date: null, notes: '' } })

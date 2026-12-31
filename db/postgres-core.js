@@ -1224,9 +1224,12 @@ async function adjustBankBalance(userId, bankAccountId, delta, client = null, me
   return Number(history.rows[0].id);
 }
 
+// Hides expenses with a mistyped year. EMI installments are real dated payments and a loan can
+// run for many years, so they pass up to 2100; anything else stops two years ahead.
 function yearGuardSql(alias = '') {
   const prefix = alias ? `${alias}.` : '';
-  return `EXTRACT(YEAR FROM ${prefix}purchase_date)::int BETWEEN 2018 AND ${new Date().getFullYear() + 2}`;
+  const year = `EXTRACT(YEAR FROM ${prefix}purchase_date)::int`;
+  return `(${year} BETWEEN 2018 AND ${new Date().getFullYear() + 2} OR (${prefix}source = 'emi' AND ${year} BETWEEN 2018 AND 2100))`;
 }
 
 function normalizeTripMemberKeyValue(value) {
@@ -1348,7 +1351,7 @@ async function _loadNormalizedTripExpenses(client, tripId) {
 
 async function getExpenses(userId, filters = {}) {
   const params = [userId];
-  let where = [`user_id = $1`, yearGuardSql()];
+  let where = [`user_id = $1`, yearGuardSql('e')];
 
   if (filters.year) {
     params.push(String(filters.year));
@@ -4576,9 +4579,9 @@ async function getDashboardData(userId, year) {
     query(
       `SELECT DISTINCT to_char(purchase_date, 'YYYY') AS year
        FROM expenses
-       WHERE user_id = $1 AND EXTRACT(YEAR FROM purchase_date)::int BETWEEN 2018 AND $2 AND deleted_at IS NULL
+       WHERE user_id = $1 AND ${yearGuardSql()} AND deleted_at IS NULL
        ORDER BY year DESC`,
-      [userId, new Date().getFullYear() + 1]
+      [userId]
     ),
     query(
       `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count

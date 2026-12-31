@@ -1926,6 +1926,7 @@ async function loadExpenses() {
   if (f.month !== null && f.year !== null) qs += `&month=${f.month + 1}`;
 
   const bankAccountsRequest = refreshExpenseBanks();
+  const yearsRequest = api('/api/reports/years').catch(() => null);
   if (!_ccCards.length) {
     try {
       const cardsData = await api('/api/cc/cards');
@@ -1935,6 +1936,8 @@ async function loadExpenses() {
 
   const data = await api('/api/expenses' + qs);
   if (!data || request !== loadExpenses.request) return;
+  const yearRows = await yearsRequest;
+  if (Array.isArray(yearRows?.rows)) loadExpenses.dataYears = yearRows.rows.map((row) => Number(row.year)).filter(Boolean);
   if (data.error || !Array.isArray(data.expenses)) {
     document.getElementById('main').innerHTML = `<div class="tab-content"><div class="card" style="padding:24px"><h3>Could not load expenses</h3><p>${escHtml(data.error || 'Please try again.')}</p><button class="btn btn-p" onclick="loadExpenses()">Retry</button></div></div>`;
     return;
@@ -2071,7 +2074,7 @@ async function loadExpenses() {
       </section>
       <section class="ex-controls" aria-label="Expense filters">
         <div><select aria-label="Year" onchange="expFilters.year=Number(this.value)||null;expFilters.page=1;loadExpenses()">
-          <option value="">All years</option>${getYears().map(y=>`<option ${f.year===y?'selected':''}>${y}</option>`).join('')}</select>
+          <option value="">All years</option>${getYears(loadExpenses.dataYears).map(y=>`<option ${f.year===y?'selected':''}>${y}</option>`).join('')}</select>
           <select class="ex-month-select" aria-label="Month" onchange="expFilters.month=this.value===''?null:Number(this.value);expFilters.page=1;loadExpenses()">
             <option value="">All months</option>${MONTHS.map((m,i)=>`<option value="${i}" ${f.month===i?'selected':''}>${m}</option>`).join('')}
           </select>

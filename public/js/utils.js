@@ -137,9 +137,12 @@ function startMojibakeRepairObserver() {
   else document.addEventListener('DOMContentLoaded', activate, { once: true });
 }
 
-function getYears() {
+// Next year back to 2018, plus any later year that has entries (EMI installments run years ahead).
+function getYears(dataYears = []) {
   const y = new Date().getFullYear();
-  return Array.from({length: y - 2016}, (_, i) => y + 1 - i);
+  const base = Array.from({length: y - 2016}, (_, i) => y + 1 - i);
+  const later = (Array.isArray(dataYears) ? dataYears : []).map(Number).filter((n) => Number.isInteger(n) && n > y + 1 && n <= 2100);
+  return [...new Set([...later, ...base])].sort((p, q) => q - p);
 }
 
 function pad2(value) {
