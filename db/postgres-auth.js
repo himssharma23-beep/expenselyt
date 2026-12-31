@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { query, withTransaction } = require('./postgres');
+const { EFFECTIVE_PLAN_ID_SQL } = require('./effective-plan');
 const notifPrefs = require('../utils/notification-prefs');
 
 const DEFAULT_LOCALE_BY_CURRENCY = {
@@ -1866,12 +1867,7 @@ async function getUserAccessiblePages(userId) {
     `SELECT DISTINCT pp.page_key
      FROM plan_pages pp
      JOIN plans p ON p.id = pp.plan_id
-     LEFT JOIN user_subscriptions s
-       ON s.plan_id = p.id
-      AND s.user_id = $1
-      AND s.status = 'active'
-      AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE)
-     WHERE (p.is_free = TRUE AND p.is_active = TRUE) OR s.id IS NOT NULL`,
+     WHERE p.id = ${EFFECTIVE_PLAN_ID_SQL}`,
     [userId]
   );
   for (const row of result.rows) {
@@ -1897,12 +1893,7 @@ async function getUserAiLookupModes(userId) {
      JOIN plan_pages pp
        ON pp.plan_id = p.id
       AND pp.page_key = 'ailookup'
-     LEFT JOIN user_subscriptions s
-       ON s.plan_id = p.id
-      AND s.user_id = $1
-      AND s.status = 'active'
-      AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE)
-     WHERE (p.is_free = TRUE AND p.is_active = TRUE) OR s.id IS NOT NULL`,
+     WHERE p.id = ${EFFECTIVE_PLAN_ID_SQL}`,
     [userId]
   );
 
@@ -2026,12 +2017,7 @@ async function getUserLiveSplitAccess(userId) {
        JOIN plan_pages pp
          ON pp.plan_id = p.id
         AND pp.page_key = 'livesplit'
-       LEFT JOIN user_subscriptions s
-         ON s.plan_id = p.id
-        AND s.user_id = $1
-        AND s.status = 'active'
-        AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE)
-       WHERE (p.is_free = TRUE AND p.is_active = TRUE) OR s.id IS NOT NULL`,
+       WHERE p.id = ${EFFECTIVE_PLAN_ID_SQL}`,
       [userId]
     );
   } catch (err) {
@@ -2044,12 +2030,7 @@ async function getUserLiveSplitAccess(userId) {
        JOIN plan_pages pp
          ON pp.plan_id = p.id
         AND pp.page_key = 'livesplit'
-       LEFT JOIN user_subscriptions s
-         ON s.plan_id = p.id
-        AND s.user_id = $1
-        AND s.status = 'active'
-        AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE)
-       WHERE (p.is_free = TRUE AND p.is_active = TRUE) OR s.id IS NOT NULL`,
+       WHERE p.id = ${EFFECTIVE_PLAN_ID_SQL}`,
       [userId]
     );
   }
@@ -2169,13 +2150,8 @@ async function getUserVoiceAiAccess(userId) {
   }
   const planResult = await query(
     `SELECT p.name, p.voice_ai_enabled, p.voice_ai_limit, p.voice_ai_limit_period
-     FROM user_subscriptions s
-     JOIN plans p ON p.id = s.plan_id
-     WHERE s.user_id = $1
-       AND s.status = 'active'
-       AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE)
-     ORDER BY s.id DESC
-     LIMIT 1`,
+     FROM plans p
+     WHERE p.id = ${EFFECTIVE_PLAN_ID_SQL}`,
     [userId]
   );
   const plan = planResult.rows[0] || null;

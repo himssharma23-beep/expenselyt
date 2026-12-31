@@ -3,6 +3,7 @@
 // The balance, recipient and limits are always derived on the server. The client never supplies an amount or a full number.
 const { randomUUID } = require('node:crypto');
 const { query } = require('../db/postgres');
+const { EFFECTIVE_PLAN_ID_SQL } = require('../db/effective-plan');
 const cloud = require('./whatsapp-cloud');
 const checks = require('./whatsapp-templates');
 const pgAuth = require('../db/postgres-auth');
@@ -113,9 +114,7 @@ async function planAccess(userId) {
   const { rows } = await query(`SELECT p.name, p.live_split_wa_enabled, p.live_split_wa_limit, p.live_split_wa_limit_period,
       p.live_split_wa_same_friend_daily_limit
     FROM plans p JOIN plan_pages pp ON pp.plan_id=p.id AND pp.page_key='livesplit'
-    LEFT JOIN user_subscriptions s ON s.plan_id=p.id AND s.user_id=$1 AND s.status='active'
-      AND (s.end_date IS NULL OR s.end_date>=CURRENT_DATE)
-    WHERE (p.is_free=TRUE AND p.is_active=TRUE) OR s.id IS NOT NULL`, [userId]);
+    WHERE p.id = ${EFFECTIVE_PLAN_ID_SQL}`, [userId]);
   const options = rows.filter(r => r.live_split_wa_enabled && Number(r.live_split_wa_limit) !== 0);
   if (!options.length) return deny('WhatsApp reminders are not included in your current plan.');
   // The most generous plan wins: unlimited, then the highest limit, then the shorter period.

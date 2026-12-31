@@ -1367,7 +1367,6 @@ function canAccessTab(tab) {
   if (tab === 'smartcapture') return Object.values(window.captureAvailability?.permissions || {}).some(Boolean);
   if (_userRole === 'admin') return true;
   if (tab === 'admin') return false;
-  if (tab === 'tenants') return _accessiblePages.includes('tenants') || _accessiblePages.includes('societies');
   if (tab === 'ailookup') return _accessiblePages.includes(tab) && (_aiLookupAccessModes.offline || _aiLookupAccessModes.online);
   return _accessiblePages.includes(tab);
 }

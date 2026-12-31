@@ -1,5 +1,6 @@
 const { query, withTransaction } = require('./postgres');
 const { todayIso } = require('../utils/request-date');
+const { EFFECTIVE_PLAN_ID_SQL } = require('./effective-plan');
 let recurringSchemaEnsured = false;
 
 function num(value) {
@@ -529,12 +530,7 @@ async function getAiLookupStatus(userId) {
      JOIN plan_pages pp
        ON pp.plan_id = p.id
       AND pp.page_key = 'ailookup'
-     LEFT JOIN user_subscriptions s
-       ON s.plan_id = p.id
-      AND s.user_id = $1
-      AND s.status = 'active'
-      AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE)
-     WHERE (p.is_free = TRUE AND p.is_active = TRUE) OR s.id IS NOT NULL`,
+     WHERE p.id = ${EFFECTIVE_PLAN_ID_SQL}`,
     [userId]
   );
   let allowOffline = false;
