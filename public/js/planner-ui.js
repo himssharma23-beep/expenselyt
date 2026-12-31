@@ -301,6 +301,8 @@
     const late = !i.done && !m.preview && due && due < today();
     const pills = [`<em class="pln-pill is-${i.type}">${TYPE_LABEL[i.type].toUpperCase()}</em>`];
     if (bank) pills.push(`<em class="pln-chip">${esc(bank.bank_name)}</em>`);
+    // No bank on the payment: it is counted against the default bank, so say so.
+    else if (!i.done && m.defaultBank) pills.push(`<em class="pln-chip" title="No bank set: counted against your default bank">${esc(m.defaultBank.bank_name)} · default</em>`);
     if (i.carried) pills.push(`<em class="pln-pill is-carry">CARRIED FROM ${monthShort(i.carried).toUpperCase()}</em>`);
     if (i.estimated) pills.push('<em class="pln-pill is-est">ESTIMATED</em>');
     const amt = i.done ? i.paid : (i.paid > 0 ? i.left : i.amount);

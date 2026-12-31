@@ -863,18 +863,24 @@ async function getPreviewDataForMonth(userId, month, billingDb = null) {
       const diffMonths = (yr - startY) * 12 + (mo - startM);
       return diffMonths >= 0 && diffMonths % interval === 0;
     })
-    .map((entry) => ({
-      id: `proj_rec_${entry.id}`,
-      recurring_entry_id: entry.id,
-      name: entry.description,
-      amount: num(entry.amount),
-      due_date: `${month}-01`,
-      month,
-      status: 'pending',
-      paid_amount: 0,
-      bank_account_id: null,
-      is_projected: 1,
-    }));
+    // Same day and bank the current month uses when it adds the entry to the Planner.
+    .map((entry) => {
+      const dueDay = Math.min(Math.max(1, Math.min(28, parseInt(entry.due_day, 10) || 1)), new Date(yr, mo, 0).getDate());
+      const bankAccountId = Number(entry.bank_account_id) > 0 ? Number(entry.bank_account_id) : null;
+      return {
+        id: `proj_rec_${entry.id}`,
+        recurring_entry_id: entry.id,
+        name: entry.description,
+        amount: num(entry.amount),
+        due_date: `${month}-${String(dueDay).padStart(2, '0')}`,
+        month,
+        status: 'pending',
+        paid_amount: 0,
+        bank_account_id: bankAccountId,
+        notes: 'Recurring entry',
+        is_projected: 1,
+      };
+    });
 
   const projectedTrackerItems = trackerItems.map((item) => ({
     id: `proj_tracker_${item.daily_tracker_id}_${item.tracker_source_month}`,
