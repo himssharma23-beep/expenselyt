@@ -1,32 +1,34 @@
 function renderEmiCalculatorPage(cards = []) {
   window._emiCalcResult = null;
   window._emiCalcSchedule = [];
-  const toggle = (id, title, help, checked = false) => `<label class="emi-option"><span><b>${title}</b><small>${help}</small></span><input type="checkbox" role="switch" id="${id}" ${checked ? 'checked' : ''}><span class="emi-toggle" aria-hidden="true"></span></label>`;
+  const toggle = (id, title, help, checked = false) => `<label class="emi-option" title="${help}"><span><b>${title}</b><small>${help}</small></span><input type="checkbox" role="switch" id="${id}" ${checked ? 'checked' : ''}><span class="emi-toggle" aria-hidden="true"></span></label>`;
+  const number = (id, label, attrs, unit, slider) => `<div class="emi-num"><label for="${id}">${label}</label><div class="emi-unit${unit ? '' : ' emi-unit-none'}"><input class="fi emi-number" type="number" id="${id}" ${attrs}>${unit ? `<span>${unit}</span>` : ''}</div>${slider || ''}</div>`;
   document.getElementById('main').innerHTML = `
     <div class="tab-content emi-page">
-      <header class="emi-heading"><div><div class="emi-eyebrow">Tools</div><h1>EMI calculator</h1><p>Results update as you type. Save to track installments.</p></div><button class="btn btn-s" onclick="loadEMI()">&#8634; Reset</button></header>
+      <header class="emi-heading"><h1>EMI calculator</h1><p>Results update as you type. Save to track installments.</p><button class="btn btn-s btn-sm" onclick="loadEMI()">&#8634; Reset</button></header>
       <div class="emi-layout">
-        <div class="emi-inputs">
-          <section class="emi-panel"><h2>Loan details</h2>
-            <div class="emi-two"><label class="fl">Loan name<input class="fi" id="emiName" placeholder="e.g. Home loan" maxlength="120"></label><label class="fl">Tag / group<input class="fi" id="emiTag" placeholder="e.g. Personal"></label></div>
-            <div class="emi-control"><label for="emiP">Loan amount</label><input class="fi emi-number" type="number" min="1" step="0.01" id="emiP" placeholder="200000" inputmode="decimal"></div>
-            <input class="emi-range" aria-label="Loan amount slider" type="range" min="1000" max="2000000" step="1000" id="emiPSlider" value="200000" oninput="emiSliderValue('emiP', this.value)">
-            <div class="emi-control"><label for="emiR">Rate of interest (p.a.)</label><div class="emi-unit"><input class="fi" type="number" min="0" max="100" step="0.01" id="emiR" placeholder="12" inputmode="decimal"><span>%</span></div></div>
-            <input class="emi-range" aria-label="Interest rate slider" type="range" min="0" max="36" step="0.05" id="emiRSlider" value="12" oninput="emiSliderValue('emiR', this.value)">
-            <div class="emi-control"><label for="emiN">Tenure</label><div class="emi-unit"><input class="fi" type="number" min="1" max="600" step="1" id="emiN" placeholder="24" inputmode="numeric"><span>months</span></div></div>
-            <div class="emi-tenures">${[3,6,9,12,24,36].map(month => `<button type="button" data-emi-tenure="${month}" onclick="emiSliderValue('emiN', ${month})">${month} mo</button>`).join('')}</div>
-          </section>
-          <section class="emi-panel"><h2>Charges &amp; options</h2><div class="emi-two"><label class="fl">Processing / file charges<input class="fi" type="number" min="0" step="0.01" id="emiCharges" placeholder="0" inputmode="decimal"></label><label class="fl">Description<input class="fi" id="emiDesc" placeholder="e.g. Taken from HDFC"></label></div>
+        <section class="emi-panel emi-loan"><h2>Loan details</h2>
+          <div class="emi-two"><label class="fl">Loan name<input class="fi" id="emiName" placeholder="e.g. Home loan" maxlength="120"></label><label class="fl">Tag / group<input class="fi" id="emiTag" placeholder="e.g. Personal"></label></div>
+          <div class="emi-nums">
+            ${number('emiP', 'Loan amount', 'min="1" step="0.01" placeholder="200000" inputmode="decimal"', '', `<input class="emi-range" aria-label="Loan amount slider" type="range" min="1000" max="2000000" step="1000" id="emiPSlider" value="200000" oninput="emiSliderValue('emiP', this.value)">`)}
+            ${number('emiR', 'Interest p.a.', 'min="0" max="100" step="0.01" placeholder="12" inputmode="decimal"', '%', `<input class="emi-range" aria-label="Interest rate slider" type="range" min="0" max="36" step="0.05" id="emiRSlider" value="12" oninput="emiSliderValue('emiR', this.value)">`)}
+            ${number('emiN', 'Tenure', 'min="1" max="600" step="1" placeholder="24" inputmode="numeric"', 'mo')}
+          </div>
+          <div class="emi-tenures" aria-label="Common tenures">${[3,6,9,12,24,36].map(month => `<button type="button" data-emi-tenure="${month}" onclick="emiSliderValue('emiN', ${month})">${month} mo</button>`).join('')}</div>
+          <div class="emi-card-block"><div class="emi-sub">Charged to credit card <small>· optional</small></div><input type="hidden" id="emiCcId" value="">
+            <div class="emi-card-choices"><button type="button" class="emi-card-choice active" id="emiCcChip_none" onclick="emiSetCard('')"><b>None</b></button>${cards.map(card => `<button type="button" class="emi-card-choice" id="emiCcChip_${Number(card.id)}" onclick="emiSetCard(${Number(card.id)})"><b>${escHtml([card.bank_name,card.card_name].filter(Boolean).join(' '))}</b>${card.last4 ? '<small>&#8226;&#8226; '+escHtml(card.last4)+'</small>' : ''}</button>`).join('')}</div>
+            <div id="emiGstOffsetWrap" style="display:none"><label class="fl">EMI GST appears on<select class="fi" id="emiGstOffset"><option value="-1">Previous month's bill</option><option value="0" selected>Same month's bill</option><option value="1">Next month's bill</option></select></label></div>
+            <div class="emi-three" id="emiCcChargesRow" style="display:none"><label class="fl">Charges on card<input class="fi" id="emiCcCharges" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></label><label class="fl">GST (%)<input class="fi" id="emiCcChargesGst" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="18"></label><label class="fl">GST amount<input class="fi" id="emiCcChargesGstAmt" readonly placeholder="—"></label></div>
+          </div>
+        </section>
+        <section class="emi-panel emi-extra"><h2>Charges &amp; options</h2>
+          <div class="emi-two"><label class="fl">Processing / file charges<input class="fi" type="number" min="0" step="0.01" id="emiCharges" placeholder="0" inputmode="decimal"></label><label class="fl">Description<input class="fi" id="emiDesc" placeholder="e.g. Taken from HDFC"></label></div>
+          <div class="emi-options">
             ${toggle('emiChargesInc','Include charges in principal','Finance the processing fee inside the EMI',true)}
             ${toggle('emiGST','Add GST (18%) on interest','GST is charged on the interest part of each EMI')}
             ${toggle('emiPlannerAdvance','Show next EMI a month early in Planner','Helps you budget before the due date')}
-          </section>
-          <section class="emi-panel"><h2>Charged to credit card <small>· optional</small></h2><p>Pick a card if the EMI or charges are billed to it.</p><input type="hidden" id="emiCcId" value="">
-            <div class="emi-card-choices"><button type="button" class="emi-card-choice active" id="emiCcChip_none" onclick="emiSetCard('')"><b>None</b><small>Not on a card</small></button>${cards.map(card => `<button type="button" class="emi-card-choice" id="emiCcChip_${Number(card.id)}" onclick="emiSetCard(${Number(card.id)})"><b>${escHtml([card.bank_name,card.card_name].filter(Boolean).join(' '))}</b><small>${card.last4 ? '&#8226;&#8226; '+escHtml(card.last4) : 'Credit card'}</small></button>`).join('')}</div>
-            <div id="emiGstOffsetWrap" style="display:none"><label class="fl">EMI GST appears on<select class="fi" id="emiGstOffset"><option value="-1">Previous month's bill</option><option value="0" selected>Same month's bill</option><option value="1">Next month's bill</option></select></label></div>
-            <div class="emi-two" id="emiCcChargesRow" style="display:none"><label class="fl">Processing charges on card<input class="fi" id="emiCcCharges" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></label><label class="fl">Processing GST (%)<input class="fi" id="emiCcChargesGst" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="18"></label><label class="fl">GST amount<input class="fi" id="emiCcChargesGstAmt" readonly placeholder="—"></label></div>
-          </section>
-        </div>
+          </div>
+        </section>
         <aside class="emi-output"><section id="emiResultBanner" class="emi-cost-card" aria-live="polite"></section><section class="emi-panel emi-save"><div id="emiSaveCaption">Save to track installments</div><div class="emi-two"><button class="btn btn-s" id="emiSave" onclick="saveEmiCalc(false)" disabled>Save EMI</button><button class="btn btn-p" id="emiSaveActivate" onclick="saveEmiCalc(true)" disabled>Save &amp; activate</button></div></section></aside>
       </div>
       <section class="emi-panel emi-schedule" id="emiResult"><div class="emi-schedule-head"><div><h2>EMI schedule</h2><p id="emiScheduleCaption">Enter loan details to see your installments</p></div><button class="btn btn-s btn-sm" id="emiBulk" onclick="showCalcBulkEdit()" disabled>Bulk edit EMI</button></div><div class="emi-table-scroll"><table id="calcSchedTable"><thead><tr><th>#</th><th>Split of EMI</th><th>Principal</th><th>Interest</th><th>GST</th><th>EMI</th><th>Balance left</th></tr></thead><tbody></tbody><tfoot id="emiScheduleTotals"></tfoot></table></div></section>

@@ -9,6 +9,7 @@ async function refreshCaptureAvailability() {
     window.captureAvailability = await response.json();
     const button = document.querySelector('[data-tab="smartcapture"]');
     if(button) button.style.display = Object.values(window.captureAvailability.permissions || {}).some(Boolean) ? '' : 'none';
+    if(window.SidebarUi) window.SidebarUi.renderCounts();
   } catch (_) { /* Optional feature stays hidden; normal pages are already loaded. */ }
 }
 async function captureRequest(path, options = {}) {

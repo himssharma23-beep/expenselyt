@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS user_notification_preferences (
 ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS push_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS type_prefs JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS daily_reminder_time TEXT NOT NULL DEFAULT '21:00';
+ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS quiet_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS quiet_from TEXT NOT NULL DEFAULT '23:00';
+ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS quiet_to TEXT NOT NULL DEFAULT '07:00';
+ALTER TABLE user_notification_preferences ADD COLUMN IF NOT EXISTS time_zone TEXT;
 
 CREATE TABLE IF NOT EXISTS public_site_metrics (
   metric_key TEXT PRIMARY KEY,
@@ -110,6 +116,7 @@ ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL
 ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
 ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS pushed_at TIMESTAMPTZ;
 ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS dismissed_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_user_notifications_unread ON user_notifications (user_id, is_read, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_notifications_dedupe
@@ -673,8 +680,10 @@ CREATE TABLE IF NOT EXISTS emi_records (
   expenses_added BOOLEAN NOT NULL DEFAULT FALSE,
   for_friend BOOLEAN NOT NULL DEFAULT FALSE,
   friend_name TEXT,
+  friend_phone TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE emi_records ADD COLUMN IF NOT EXISTS friend_phone TEXT;
 CREATE INDEX IF NOT EXISTS idx_emi_user ON emi_records(user_id);
 
 CREATE TABLE IF NOT EXISTS emi_installments (
@@ -1270,6 +1279,7 @@ CREATE INDEX IF NOT EXISTS idx_expense_categories_visible ON expense_categories(
 CREATE INDEX IF NOT EXISTS idx_expense_subcategories_category ON expense_subcategories(category_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_ai_query_logs_user_created_at ON ai_query_logs(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ai_query_logs_intent_created_at ON ai_query_logs(detected_intent, created_at DESC);
+ALTER TABLE ai_query_logs ADD COLUMN IF NOT EXISTS hidden_by_user_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_ai_training_examples_active ON ai_training_examples(is_active, updated_at DESC);
 ALTER TABLE daily_trackers ADD COLUMN IF NOT EXISTS expense_category TEXT;
 ALTER TABLE recurring_entries ADD COLUMN IF NOT EXISTS expense_category TEXT;

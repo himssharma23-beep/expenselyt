@@ -1,3 +1,4 @@
+const { shouldPushNotification } = require('./notification-prefs');
 const pgAuth = require('../db/postgres-auth');
 const pgOps = require('../db/postgres-ops');
 const pgFinance = require('../db/postgres-finance');
@@ -80,7 +81,7 @@ async function createAndSendUserNotification(user, payload = {}) {
 
   const prefs = await pgAuth.getUserNotificationPreferences(user.id);
   const unreadCount = await pgAuth.getUnreadNotificationCount(user.id);
-  if (prefs.push_enabled !== false && !payload.silent) {
+  if (shouldPushNotification(prefs, created.type) && !payload.silent) {
     const devices = await pgAuth.getPushTokensForUsers([user.id]);
     if (devices.length) {
       const messageData = {

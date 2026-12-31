@@ -381,6 +381,9 @@ setTimeout(() => {
   dispatchTenantWhatsApp();
   setInterval(dispatchTenantWhatsApp, 10000);
   setInterval(packingReminders, 60 * 1000);
+  const dailyReminders = () => require('./utils/daily-expense-reminders').runDailyExpenseReminders()
+    .catch(err => console.error('[daily-reminder]', err.message));
+  setInterval(dailyReminders, 60 * 1000);
   runMonthlyEmailCycle().catch(() => {});
   runPushCycle().catch(() => {});
   runRecurringCycle().catch(() => {});

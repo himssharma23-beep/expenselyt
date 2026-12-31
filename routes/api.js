@@ -1190,7 +1190,7 @@ async function sendStoredNotificationToUser(userId, payload = {}) {
     Promise.resolve(pgDb.getPushTokensForUsers([userId])),
   ]);
 
-  if (prefs?.push_enabled === false || !tokenRows.length || payload?.silent) {
+  if (!shouldPushNotification(prefs, notification.type) || !tokenRows.length || payload?.silent) {
     return { created: notification, sent: 0, delivery: null };
   }
 
@@ -6947,6 +6947,29 @@ router.put('/notifications/:id/read', async (req, res) => {
   }
 });
 
+router.delete('/notifications/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid notification' });
+    const removed = await Promise.resolve(pgDb.dismissUserNotification(req.session.userId, id));
+    if (!removed) return res.status(404).json({ error: 'Notification not found' });
+    const unread = await Promise.resolve(pgDb.getUnreadNotificationCount(req.session.userId));
+    res.json({ success: true, removed, unread });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/notifications/clear-read', async (req, res) => {
+  try {
+    const removed = await Promise.resolve(pgDb.clearReadUserNotifications(req.session.userId));
+    const unread = await Promise.resolve(pgDb.getUnreadNotificationCount(req.session.userId));
+    res.json({ success: true, removed, unread });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post('/notifications/read-all', async (req, res) => {
   try {
     const updated = await Promise.resolve(pgDb.markAllUserNotificationsRead(req.session.userId, req.body?.is_read !== false));
@@ -8122,6 +8145,13 @@ router.get('/reports/years', async (req, res) => {
   try {
     const rows = await Promise.resolve(getCoreDb().getReportYears(req.session.userId));
     res.json({ rows });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Everything the Reports page needs in one call (year x month x category x fair/extra).
+router.get('/reports/summary', async (req, res) => {
+  try {
+    res.json(await Promise.resolve(getCoreDb().getReportSummary(req.session.userId)));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -12013,6 +12043,28 @@ router.get('/ai/lookup/history', (req, res) => {
   }).catch((err) => {
     res.status(500).json({ error: err.message });
   });
+});
+
+// Remove one question / clear all from the user's own AI Lookup history (rows are hidden, not deleted).
+router.delete('/ai/lookup/history/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid history id' });
+  try {
+    const removed = await getOpsDb().hideAiQueryHistory(req.session.userId, id);
+    if (!removed) return res.status(404).json({ error: 'Question not found in your history' });
+    res.json({ success: true, removed });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+router.delete('/ai/lookup/history', async (req, res) => {
+  try {
+    const removed = await getOpsDb().hideAiQueryHistory(req.session.userId, null);
+    res.json({ success: true, removed });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
 });
 
 router.post('/ai/lookup', async (req, res) => {

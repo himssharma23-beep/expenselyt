@@ -66,7 +66,7 @@
       pending: ['#fff7ed', '#c2410c', 'Pending'],
     };
     const current = map[normalized] || map.draft;
-    return `<span style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:${current[0]};color:${current[1]};font-size:12px;font-weight:700">${esc(current[2])}</span>`;
+    return `<span class="adm-chip sm" style="background:${current[0]};color:${current[1]}">${esc(current[2])}</span>`;
   }
 
   function getDeviceSessionDebug(device = {}) {
@@ -120,235 +120,136 @@
       </div>`;
   }
 
+  const S = "window.__adminPushState";
+  function pager(key, pg) {
+    const p = Number(pg?.page || 1), t = Number(pg?.total_pages || 1);
+    return `<div class="adm-foot adm-line"><span class="adm-flex">${Number(pg?.total || 0) ? `${Number(pg.total)} total · ` : ''}page ${p} of ${t}</span>
+      <button type="button" class="adm-btn ghost sm" ${p <= 1 ? 'disabled' : ''} onclick="${S}.${key}.page=Math.max(1,${p}-1);loadAdminNotifications()">Previous</button>
+      <button type="button" class="adm-btn ghost sm" ${p >= t ? 'disabled' : ''} onclick="${S}.${key}.page=${p}+1;loadAdminNotifications()">Next</button></div>`;
+  }
+  function segBtns(items, cur, setter) {
+    return `<div class="adm-seg" role="group">${items.map(([v, l]) => `<button type="button" class="adm-seg-b${String(cur) === v ? ' is-on' : ''}" aria-pressed="${String(cur) === v}" onclick="${setter(v)}">${esc(l)}</button>`).join('')}</div>`;
+  }
+  function apStat(l, v, s, c, vc) {
+    return `<div class="adm-kpi" style="border-top-color:${c}"><span>${esc(l)}</span><b class="adm-mono"${vc ? ` style="color:${vc}"` : ''}>${esc(v)}</b><small>${esc(s)}</small></div>`;
+  }
+
   function renderDashboardCards(summary = {}) {
-    const cards = [
-      ['Total campaigns', summary.total_notifications || 0, 'All campaigns', 'neutral'],
-      ['Sent today', summary.sent_today || 0, 'Delivered today', 'green'],
-      ['Failed today', summary.failed_today || 0, 'Need attention', 'red'],
-      ['Delivery success', `${summary.delivery_success_percent || 0}%`, 'Across all logs', 'blue'],
-      ['Scheduled jobs', summary.active_scheduled_jobs || 0, 'Future or recurring', 'amber'],
-      ['Pending', summary.pending_deliveries || 0, 'Queued or retrying', 'purple'],
-    ];
-    return `
-      <div class="admin-push-stat-grid">
-        ${cards.map(([label, value, note, tone]) => `
-          <div class="admin-push-stat-card tone-${esc(tone)}">
-            <div class="admin-push-stat-label">${esc(label)}</div>
-            <div class="admin-push-stat-value">${esc(value)}</div>
-            <div class="admin-push-stat-sub">${esc(note)}</div>
-          </div>`).join('')}
-      </div>`;
+    const failed = Number(summary.failed_today || 0);
+    return `<div class="adm-k6">
+      ${apStat('CAMPAIGNS', Number(summary.total_notifications || 0), 'all time', '#1B5E3F')}
+      ${apStat('SENT TODAY', Number(summary.sent_today || 0), 'delivered', '#1B5E3F', '#1B5E3F')}
+      ${apStat('FAILED TODAY', failed, failed ? 'need attention' : 'all clear', '#B42318', failed ? '#B42318' : '')}
+      ${apStat('SUCCESS', `${Number(summary.delivery_success_percent || 0)}%`, 'across all logs', '#2F55B5')}
+      ${apStat('SCHEDULED', Number(summary.active_scheduled_jobs || 0), 'future or recurring', '#C27C0E')}
+      ${apStat('PENDING', Number(summary.pending_deliveries || 0), 'queued or retrying', '#6B3FB0')}
+    </div>`;
   }
 
   function renderTabs() {
-    const tabs = [
-      ['campaigns', 'Campaigns'],
-      ['templates', 'Templates'],
-      ['logs', 'Delivery Logs'],
-      ['devices', 'Device Tokens'],
-    ];
-    return `
-      <div class="admin-push-tabs">
-        ${tabs.map(([key, label]) => `<button class="admin-push-tab ${state.tab === key ? 'active' : ''}" onclick="window.__adminPushState.tab='${key}';loadAdminNotifications()">${esc(label)}</button>`).join('')}
-      </div>`;
+    const tabs = [['campaigns', 'Campaigns'], ['templates', 'Templates'], ['logs', 'Delivery logs'], ['devices', 'Device tokens']];
+    return `<div class="adm-bar adm-bar-plain">${segBtns(tabs, state.tab, (k) => `${S}.tab='${k}';loadAdminNotifications()`)}<span class="adm-flex"></span>
+      <button type="button" class="adm-btn ghost" onclick="adminPushRunQueueNow()">Process queue</button>
+      <button type="button" class="adm-btn" onclick="adminPushOpenCampaignModal()">+ Notification</button></div>`;
   }
 
   function renderCampaignsTab() {
     const campaigns = state.campaigns || [];
-    const summary = state.dashboard || {};
-    const cards = campaigns.map((item) => `
-      <article class="admin-push-campaign-card">
-        <div class="admin-push-campaign-top">
-          <div class="admin-push-campaign-copy">
-            <div class="admin-push-campaign-title-row">
-              <h3 class="admin-push-campaign-title">${esc(item.title || 'Untitled notification')}</h3>
-              ${chip(item.status)}
-            </div>
-            <p class="admin-push-campaign-body">${esc(item.body || 'No message added yet.')}</p>
-          </div>
-          <div class="admin-push-campaign-sent">
-            <span>Delivered</span>
-            <strong>${Number(item.sent_count || 0)} / ${Number(item.total_recipients || 0)}</strong>
-          </div>
+    const cards = campaigns.map((item) => {
+      const sent = Number(item.sent_count || 0), total = Number(item.total_recipients || 0);
+      const st = String(item.status || '').toLowerCase();
+      const pct = total ? Math.min(100, Math.round(sent / total * 100)) : 0;
+      return `<article class="adm-camp">
+        <div class="adm-line"><b class="adm-s13 adm-flex adm-ell">${esc(item.title || 'Untitled notification')}</b>${chip(item.status)}</div>
+        <p class="adm-s12 adm-camp-body">${esc(item.body || 'No message added yet.')}</p>
+        <div class="adm-camp-del"><span class="adm-track"><i style="width:${pct}%"></i></span><span class="adm-mono adm-s11"><b>${sent}</b> / ${total} delivered</span></div>
+        <div class="adm-tags">
+          <span class="adm-pill">Target <b>${esc(titleCase(item.target_mode || 'all'))}</b></span>
+          <span class="adm-pill">Send <b>${esc(titleCase(item.send_mode || 'immediate'))}</b></span>
+          <span class="adm-pill">${item.scheduled_for ? 'Scheduled' : 'Created'} <b>${esc(fmtAdminDate(item.scheduled_for || item.created_at))}</b></span>
+          <span class="adm-pill">Updated <b>${esc(fmtAdminDate(item.updated_at || item.created_at))}</b></span>
         </div>
-        <div class="admin-push-campaign-meta-grid">
-          ${campaignMetaPill('Target', titleCase(item.target_mode || 'all'), 'green')}
-          ${campaignMetaPill('Send', titleCase(item.send_mode || 'immediate'), 'blue')}
-          ${campaignMetaPill('Schedule', fmtAdminDate(item.scheduled_for || item.created_at), 'amber')}
-          ${campaignMetaPill('Last update', fmtAdminDate(item.updated_at || item.created_at), 'purple')}
+        <div class="adm-line adm-end">
+          <button type="button" class="adm-btn ghost sm is-green" onclick="adminPushSendTest(${Number(item.id)})">Send test to me</button>
+          <span class="adm-flex"></span>
+          <button type="button" class="adm-btn ghost sm" onclick="adminPushOpenCampaignModal(${Number(item.id)})">View</button>
+          <button type="button" class="adm-btn ghost sm" onclick="adminPushDuplicateCampaign(${Number(item.id)})">Clone</button>
+          ${st === 'scheduled' || st === 'processing' ? `<button type="button" class="adm-btn ghost sm" onclick="adminPushCancelCampaign(${Number(item.id)})">Cancel</button>` : ''}
+          <button type="button" class="adm-btn ghost sm is-red" onclick="adminPushDeleteCampaign(${Number(item.id)})">Delete</button>
+          <button type="button" class="adm-btn sm" onclick="adminPushOpenCampaignModal(${Number(item.id)}, true)">Edit</button>
         </div>
-        <div class="admin-push-campaign-actions">
-          <button class="btn btn-s btn-sm" onclick="adminPushOpenCampaignModal(${item.id})">View</button>
-          <button class="btn btn-s btn-sm" onclick="adminPushOpenCampaignModal(${item.id}, true)">Edit</button>
-          <button class="btn btn-s btn-sm" onclick="adminPushDuplicateCampaign(${item.id})">Clone</button>
-          ${(String(item.status || '').toLowerCase() === 'scheduled' || String(item.status || '').toLowerCase() === 'processing') ? `<button class="btn btn-s btn-sm" onclick="adminPushCancelCampaign(${item.id})">Cancel</button>` : ''}
-          <button class="btn btn-g btn-sm" onclick="adminPushDeleteCampaign(${item.id})">Delete</button>
-        </div>
-      </article>`).join('');
-    return `
-      <section class="card admin-push-campaign-shell">
-        <div class="admin-push-campaign-hero">
-          <div class="admin-push-campaign-hero-copy">
-            <div class="admin-push-kicker">Push Center</div>
-            <div class="admin-push-campaign-hero-title">Push Notification Campaigns</div>
-            <div class="admin-push-campaign-hero-sub">Create, schedule, preview, and monitor notifications from one compact workspace.</div>
-          </div>
-          <div class="admin-push-campaign-hero-actions">
-            <button class="btn btn-s" onclick="adminPushRunQueueNow()">Process Queue</button>
-            <button class="btn btn-p" onclick="adminPushOpenCampaignModal()">Create Notification</button>
-          </div>
-        </div>
-        <div class="admin-push-toolbar-row">
-          <div class="admin-push-campaign-highlights">
-            ${campaignMetaPill('Queued today', Number(summary.sent_today || 0), 'green')}
-            ${campaignMetaPill('Open failures', Number(summary.failed_today || 0), 'red')}
-            ${campaignMetaPill('Active schedules', Number(summary.active_scheduled_jobs || 0), 'amber')}
-          </div>
-          <div class="admin-push-filter-bar">
-            <div class="admin-push-filter-input">
-              <span class="admin-push-filter-icon">&#9906;</span>
-              <input class="fi" placeholder="Search title or message" value="${esc(state.campaignFilters.search || '')}" oninput="window.__adminPushState.campaignFilters.search=this.value">
-            </div>
-            <select class="fi admin-push-filter-select" onchange="window.__adminPushState.campaignFilters.status=this.value">
-              ${campaignStatusOptions().map((status) => `<option value="${status}" ${String(state.campaignFilters.status || 'all') === status ? 'selected' : ''}>${esc(status === 'all' ? 'All statuses' : status)}</option>`).join('')}
-            </select>
-            <button class="btn btn-p btn-sm" onclick="window.__adminPushState.campaignPagination.page=1;loadAdminNotifications()">Apply</button>
-          </div>
-        </div>
-        <div class="admin-push-campaign-list">
-          ${cards || `
-            <div class="admin-push-empty-state">
-              <div class="admin-push-empty-orb">+</div>
-              <div class="admin-push-empty-title">No notification campaigns yet</div>
-              <div class="admin-push-empty-copy">Create your first campaign to send updates, reminders, or announcements to users.</div>
-              <button class="btn btn-p" onclick="adminPushOpenCampaignModal()">Create Notification</button>
-            </div>`}
-        </div>
-        <div class="admin-push-pagination">
-          <div class="admin-push-pagination-copy">
-            <strong>Page ${state.campaignPagination.page}</strong>
-            <span>of ${state.campaignPagination.total_pages || 1}</span>
-          </div>
-          <div class="admin-push-pagination-controls">
-            <button class="admin-push-page-btn" ${state.campaignPagination.page <= 1 ? 'disabled' : ''} onclick="window.__adminPushState.campaignPagination.page=Math.max(1,window.__adminPushState.campaignPagination.page-1);loadAdminNotifications()">
-              <span class="admin-push-page-arrow">&#8592;</span>
-              <span>Previous</span>
-            </button>
-            <div class="admin-push-page-pill">${state.campaignPagination.page} / ${state.campaignPagination.total_pages || 1}</div>
-            <button class="admin-push-page-btn" ${state.campaignPagination.page >= (state.campaignPagination.total_pages || 1) ? 'disabled' : ''} onclick="window.__adminPushState.campaignPagination.page+=1;loadAdminNotifications()">
-              <span>Next</span>
-              <span class="admin-push-page-arrow">&#8594;</span>
-            </button>
-          </div>
-        </div>
-      </section>`;
+      </article>`;
+    }).join('');
+    return `<section class="adm-card">
+      <div class="adm-bar">
+        <input class="adm-in adm-grow" type="search" aria-label="Search campaigns" placeholder="Search title or message" value="${esc(state.campaignFilters.search || '')}" oninput="${S}.campaignFilters.search=this.value" onkeydown="if(event.key==='Enter'){${S}.campaignPagination.page=1;loadAdminNotifications()}">
+        <select class="adm-in" aria-label="Status" onchange="${S}.campaignFilters.status=this.value;${S}.campaignPagination.page=1;loadAdminNotifications()">
+          ${campaignStatusOptions().map((s) => `<option value="${s}" ${String(state.campaignFilters.status || 'all') === s ? 'selected' : ''}>${esc(s === 'all' ? 'All statuses' : titleCase(s))}</option>`).join('')}
+        </select>
+        <button type="button" class="adm-btn ghost" onclick="${S}.campaignPagination.page=1;loadAdminNotifications()">Search</button>
+      </div>
+      <div class="adm-camps">${cards || `<div class="adm-empty">No campaigns yet. Create one to send updates, reminders or announcements.<br><button type="button" class="adm-btn" style="margin-top:10px" onclick="adminPushOpenCampaignModal()">+ Notification</button></div>`}</div>
+      ${pager('campaignPagination', state.campaignPagination)}
+    </section>`;
   }
 
   function renderTemplatesTab() {
-    const cardsHtml = (state.templates || []).map((item) => `
-      <div class="card" style="padding:16px">
-        <div style="display:flex;justify-content:space-between;gap:10px">
-          <div>
-            <div style="font-size:16px;font-weight:800">${esc(item.name)}</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">${esc(item.description || 'No description')}</div>
-          </div>
-          ${chip(item.is_active ? 'completed' : 'cancelled')}
-        </div>
-        <div style="margin-top:12px;font-size:13px;color:var(--t2)"><strong>${esc(item.title)}</strong></div>
-        <div style="margin-top:6px;font-size:13px;color:var(--t3)">${esc(item.body)}</div>
-        <div class="fa" style="margin-top:14px">
-          <button class="btn btn-s btn-sm" onclick="adminPushOpenTemplateModal(${item.id})">Edit</button>
-          <button class="btn btn-s btn-sm" onclick="adminPushUseTemplate(${item.id})">Use</button>
-          <button class="btn btn-g btn-sm" onclick="adminPushDeleteTemplate(${item.id})">Delete</button>
-        </div>
-      </div>`).join('');
-    return `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-          <div>
-            <div style="font-size:18px;font-weight:800">Notification Templates</div>
-            <div style="font-size:12px;color:var(--t3)">Save reusable notification content and launch campaigns faster.</div>
-          </div>
-          <button class="btn btn-p" onclick="adminPushOpenTemplateModal()">New Template</button>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">${cardsHtml || '<div style="color:var(--t3)">No templates created yet.</div>'}</div>
-      </div>`;
+    const cards = (state.templates || []).map((item) => `<div class="adm-camp">
+      <div class="adm-line"><b class="adm-s13 adm-flex adm-ell">${esc(item.name)}</b>${chip(item.is_active ? 'completed' : 'cancelled').replace('Completed', 'Active')}</div>
+      <span class="adm-s11 adm-mute">${esc(item.description || 'No description')}</span>
+      <div class="adm-tpl"><b class="adm-s12">${esc(item.title)}</b><span class="adm-s11">${esc(item.body)}</span></div>
+      <div class="adm-line adm-end"><button type="button" class="adm-btn ghost sm is-red" onclick="adminPushDeleteTemplate(${Number(item.id)})">Delete</button><button type="button" class="adm-btn ghost sm" onclick="adminPushOpenTemplateModal(${Number(item.id)})">Edit</button><button type="button" class="adm-btn sm" onclick="adminPushUseTemplate(${Number(item.id)})">Use</button></div>
+    </div>`).join('');
+    return `<section class="adm-card">
+      <div class="adm-bar"><span class="adm-col adm-flex"><b class="adm-s13">Templates</b><small class="adm-s11 adm-mute">Reusable content to start campaigns faster</small></span><button type="button" class="adm-btn" onclick="adminPushOpenTemplateModal()">+ Template</button></div>
+      ${cards ? `<div class="adm-camps adm-camps-grid">${cards}</div>` : '<div class="adm-empty">No templates yet. Save one to reuse a title and message.<br><button type="button" class="adm-btn ghost" style="margin-top:10px" onclick="adminPushOpenTemplateModal()">+ Template</button></div>'}
+    </section>`;
   }
 
   function renderLogsTab() {
-    const rows = (state.logs || []).map((row) => `
-      <tr>
-        <td style="padding:12px 10px">${esc(row.notification_title)}</td>
-        <td style="padding:12px 10px">${esc(row.display_name || row.email || '-')}</td>
-        <td style="padding:12px 10px">${esc(row.provider)}</td>
-        <td style="padding:12px 10px">${chip(row.status)}</td>
-        <td style="padding:12px 10px">${Number(row.attempt_no || 1)}</td>
-        <td style="padding:12px 10px">${fmtAdminDate(row.delivered_at || row.created_at)}</td>
-        <td style="padding:12px 10px;color:var(--red)">${esc(row.error_message || '')}</td>
-      </tr>`).join('');
-    return `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-          <div>
-            <div style="font-size:18px;font-weight:800">Delivery Logs</div>
-            <div style="font-size:12px;color:var(--t3)">Provider-level delivery attempts, retries, errors, and timestamps.</div>
-          </div>
-          <a class="btn btn-s" href="/api/v1/admin/push-notifications/logs/export.csv?search=${encodeURIComponent(state.logFilters.search || '')}&status=${encodeURIComponent(state.logFilters.status || 'all')}&from_date=${encodeURIComponent(state.logFilters.from_date || '')}&to_date=${encodeURIComponent(state.logFilters.to_date || '')}">Export CSV</a>
-        </div>
-        <div class="admin-push-log-filter-bar">
-          <input class="fi admin-push-log-filter-input" placeholder="Search logs" value="${esc(state.logFilters.search || '')}" oninput="window.__adminPushState.logFilters.search=this.value">
-          <select class="fi admin-push-log-filter-select" onchange="window.__adminPushState.logFilters.status=this.value">
-            ${['all', 'sent', 'failed'].map((status) => `<option value="${status}" ${String(state.logFilters.status || 'all') === status ? 'selected' : ''}>${esc(status === 'all' ? 'All statuses' : status)}</option>`).join('')}
-          </select>
-          <input class="fi admin-push-log-filter-date" type="date" value="${esc(state.logFilters.from_date || '')}" onchange="window.__adminPushState.logFilters.from_date=this.value">
-          <input class="fi admin-push-log-filter-date" type="date" value="${esc(state.logFilters.to_date || '')}" onchange="window.__adminPushState.logFilters.to_date=this.value">
-          <button class="btn btn-p btn-sm" onclick="window.__adminPushState.logsPagination.page=1;loadAdminNotifications()">Apply</button>
-        </div>
-        <div style="overflow:auto">
-          <table style="width:100%;border-collapse:collapse">
-            <thead><tr style="background:var(--bg2);text-align:left"><th style="padding:10px">Notification</th><th style="padding:10px">User</th><th style="padding:10px">Provider</th><th style="padding:10px">Status</th><th style="padding:10px">Attempt</th><th style="padding:10px">Time</th><th style="padding:10px">Error</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--t3)">No delivery logs found.</td></tr>'}</tbody>
-          </table>
-        </div>
-      </div>`;
+    const f = state.logFilters;
+    const csv = `/api/v1/admin/push-notifications/logs/export.csv?search=${encodeURIComponent(f.search || '')}&status=${encodeURIComponent(f.status || 'all')}&from_date=${encodeURIComponent(f.from_date || '')}&to_date=${encodeURIComponent(f.to_date || '')}`;
+    const rows = (state.logs || []).map((row) => `<div class="adm-row adm-lrow">
+      <span class="adm-col adm-min"><b class="adm-s12 adm-ell">${esc(row.notification_title || '—')}</b><span class="adm-s10 adm-mute adm-ell">${esc(row.display_name || row.email || '—')}</span></span>
+      <span>${chip(row.status)}</span>
+      <span class="adm-hm adm-s11">${esc(row.provider || '—')} · try ${Number(row.attempt_no || 1)}</span>
+      <span class="adm-hm adm-s11">${esc(fmtAdminDate(row.delivered_at || row.created_at))}</span>
+      <span class="adm-hm adm-s11 adm-red adm-ell" title="${esc(row.error_message || '')}">${esc(row.error_message || '')}</span>
+    </div>`).join('');
+    return `<section class="adm-card">
+      <div class="adm-bar">
+        <input class="adm-in adm-grow" type="search" aria-label="Search logs" placeholder="Search notification or user" value="${esc(f.search || '')}" oninput="${S}.logFilters.search=this.value" onkeydown="if(event.key==='Enter'){${S}.logsPagination.page=1;loadAdminNotifications()}">
+        ${segBtns([['all', 'All'], ['sent', 'Sent'], ['failed', 'Failed']], f.status || 'all', (v) => `${S}.logFilters.status='${v}';${S}.logsPagination.page=1;loadAdminNotifications()`)}
+        <input class="adm-in" type="date" aria-label="From" value="${esc(f.from_date || '')}" onchange="${S}.logFilters.from_date=this.value;${S}.logsPagination.page=1;loadAdminNotifications()">
+        <input class="adm-in" type="date" aria-label="To" value="${esc(f.to_date || '')}" onchange="${S}.logFilters.to_date=this.value;${S}.logsPagination.page=1;loadAdminNotifications()">
+        <a class="adm-btn ghost" href="${csv}">Export CSV</a>
+      </div>
+      <div class="adm-row adm-lrow adm-th"><span>NOTIFICATION · USER</span><span>STATUS</span><span class="adm-hm">PROVIDER</span><span class="adm-hm">TIME</span><span class="adm-hm">ERROR</span></div>
+      ${rows || '<div class="adm-empty">No delivery logs found.</div>'}
+      ${pager('logsPagination', state.logsPagination)}
+    </section>`;
   }
 
   function renderDevicesTab() {
     const rows = (state.devices || []).map((row) => {
       const debug = getDeviceSessionDebug(row);
-      return `
-      <tr>
-        <td style="padding:12px 10px">${esc(row.display_name)}</td>
-        <td style="padding:12px 10px">${esc(row.email)}</td>
-        <td style="padding:12px 10px">${esc(row.platform || '-')}</td>
-        <td style="padding:12px 10px">
-          <div style="font-weight:700">${esc(row.device_name || '-')}</div>
-          <div class="admin-push-user-debug tone-${esc(debug.tone)}" style="margin-top:8px">${esc(debug.label)}</div>
-        </td>
-        <td style="padding:12px 10px">${esc(row.app_version || '-')}</td>
-        <td style="padding:12px 10px">${esc(row.token_preview || '')}</td>
-        <td style="padding:12px 10px">${fmtAdminDate(row.last_seen_at)}</td>
-      </tr>`;
-    }).join('');
-    return `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-          <div>
-            <div style="font-size:18px;font-weight:800">Registered Device Tokens</div>
-            <div style="font-size:12px;color:var(--t3)">Inspect device registrations before sending bulk pushes.</div>
-          </div>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-          <input class="fi" style="max-width:280px" placeholder="Search user, platform, device" value="${esc(state.deviceSearch || '')}" oninput="window.__adminPushState.deviceSearch=this.value">
-          <button class="btn btn-p btn-sm" onclick="window.__adminPushState.devicesPagination.page=1;loadAdminNotifications()">Apply</button>
-        </div>
-        <div style="overflow:auto">
-          <table style="width:100%;border-collapse:collapse">
-            <thead><tr style="background:var(--bg2);text-align:left"><th style="padding:10px">User</th><th style="padding:10px">Email</th><th style="padding:10px">Platform</th><th style="padding:10px">Device</th><th style="padding:10px">App</th><th style="padding:10px">Token</th><th style="padding:10px">Last Seen</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--t3)">No device tokens found.</td></tr>'}</tbody>
-          </table>
-        </div>
+      const name = row.display_name || row.email || 'User';
+      return `<div class="adm-row adm-drow">
+        <span class="adm-col adm-min"><b class="adm-s12 adm-ell">${esc(name)}</b><span class="adm-s10 adm-mute adm-ell">${esc(row.email || '')}</span></span>
+        <span class="adm-col adm-min"><span class="adm-s12 adm-ell">${esc(row.device_name || '—')}</span><span class="adm-s10 adm-mute">${esc(titleCase(row.platform || '—'))}${row.app_version ? ` · v${esc(row.app_version)}` : ''}</span></span>
+        <span class="adm-hm adm-col adm-min"><span class="adm-mono adm-s10 adm-ell">${esc(row.token_preview || '')}</span><span class="adm-s10 adm-ell" style="color:${debug.tone === 'green' ? '#1B5E3F' : '#8A988F'}" title="${esc(debug.label)}">${esc(debug.label)}</span></span>
+        <span class="adm-hm adm-s11">${esc(fmtAdminDate(row.last_seen_at))}</span>
       </div>`;
+    }).join('');
+    return `<section class="adm-card">
+      <div class="adm-bar">
+        <input class="adm-in adm-grow" type="search" aria-label="Search devices" placeholder="Search user, platform, device" value="${esc(state.deviceSearch || '')}" oninput="${S}.deviceSearch=this.value" onkeydown="if(event.key==='Enter'){${S}.devicesPagination.page=1;loadAdminNotifications()}">
+        <button type="button" class="adm-btn ghost" onclick="${S}.devicesPagination.page=1;loadAdminNotifications()">Search</button>
+      </div>
+      <div class="adm-row adm-drow adm-th"><span>USER</span><span>DEVICE</span><span class="adm-hm">TOKEN · SESSION</span><span class="adm-hm">LAST SEEN</span></div>
+      ${rows || '<div class="adm-empty">No device tokens found.</div>'}
+      ${pager('devicesPagination', state.devicesPagination)}
+    </section>`;
   }
 
   function renderAdminNotifications() {

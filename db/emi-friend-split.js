@@ -9,7 +9,7 @@ async function ensureSchema(){
     group_id BIGINT NOT NULL REFERENCES live_split_groups(id) ON DELETE CASCADE,
     total_amount NUMERIC(14,2) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  ); ALTER TABLE emi_records ADD COLUMN IF NOT EXISTS upfront_charge NUMERIC(14,2);`).catch(error=>{ready=null;throw error;});
+  ); ALTER TABLE emi_records ADD COLUMN IF NOT EXISTS upfront_charge NUMERIC(14,2); ALTER TABLE emi_records ADD COLUMN IF NOT EXISTS friend_phone TEXT;`).catch(error=>{ready=null;throw error;});
   return ready;
 }
 const fail=(message,status=400)=>Object.assign(new Error(message),{statusCode:status});

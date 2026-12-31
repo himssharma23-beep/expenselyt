@@ -1132,6 +1132,21 @@ async function printReport(level) {
         ['', '', 'Total', fmtCur(total), ''],
       ],
     }];
+  } else if (level === 'custom') {
+    // Built by the Reports page from whatever is on screen: { title, subtitle, breadcrumb, totals: {total, fair, extra, count}, tables: [{ title, columns, rows }] }.
+    const c = data.rptCustom && typeof data.rptCustom === 'object' ? data.rptCustom : {};
+    const str = (v, max = 200) => String(v == null ? '' : v).slice(0, max);
+    const t = c.totals || {};
+    title = str(c.title) || 'Expense Report';
+    subtitle = `${str(c.subtitle) ? str(c.subtitle) + ' · ' : ''}Generated on ${now}`;
+    breadcrumb = str(c.breadcrumb) || 'Reports';
+    totals = { total: fmtCur(Number(t.total) || 0), fair: fmtCur(Number(t.fair) || 0), extra: fmtCur(Number(t.extra) || 0), count: String(Math.round(Number(t.count) || 0)) };
+    tables = (Array.isArray(c.tables) ? c.tables : []).slice(0, 8).map((tb) => {
+      const columns = (Array.isArray(tb?.columns) ? tb.columns : []).slice(0, 12).map((v) => str(v, 40));
+      const rows = (Array.isArray(tb?.rows) ? tb.rows : []).slice(0, 3000).map((r) => (Array.isArray(r) ? r : []).slice(0, columns.length).map((v) => str(v)));
+      return { title: str(tb?.title, 120), columns, rows };
+    }).filter((tb) => tb.columns.length);
+    if (!tables.length) { toast('Nothing to export', 'warning'); return; }
   } else {
     toast('Unknown report PDF view', 'warning');
     return;

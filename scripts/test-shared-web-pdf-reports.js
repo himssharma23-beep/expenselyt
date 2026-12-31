@@ -23,7 +23,7 @@ const cases = [
   ['downloadSplitHistoryPdf', [], { _divGroups: [group] }], ['downloadSplitSessionPdf', ['session'], { _divGroups: [group] }],
   ['downloadEmisPdf', [[record]]], ['downloadEmiDetailPdf', [1]], ['downloadTripsPdf', [[trip]]], ['downloadTripDetailPdfEnhanced', [], { _tripDetail: trip }],
   ['downloadBankHistoryPdf', [], { _bankHistoryState: { bank: { bank_name: 'Bank', balance: 100 } }, bankRows: [{ created_at: '2026-09-01T12:00:00Z', direction: 'credit', amount: 100, balance_after: 100 }] }],
-  ['printReport', ['years'], { _rptYearsData: [entry] }], ['printReport', ['months'], { _rptMonthsData: [entry], reportDrillYear: 2026 }], ['printReport', ['expenses'], { _rptExpData: [entry], reportDrillYear: 2026, reportDrillMonth: 9 }],
+  ['printReport', ['years'], { _rptYearsData: [entry] }], ['printReport', ['months'], { _rptMonthsData: [entry], reportDrillYear: 2026 }], ['printReport', ['expenses'], { _rptExpData: [entry], reportDrillYear: 2026, reportDrillMonth: 9 }], ['printReport', ['custom'], { rptCustom: { title: 'Expense Report - 2026', subtitle: 'Groceries', breadcrumb: 'Reports / 2026', totals: { total: 100, fair: 80, extra: 20, count: 2 }, tables: [{ title: 'By category', columns: ['Category', 'Total'], rows: [['Groceries', '100']] }] } }],
   ['downloadTenantInvoicePdf', [1], { _tenantOverview: { invoices: [{ id: 1, tenant_name_snapshot: 'Tenant', invoice_month: '2026-09', total_amount: 100 }] } }],
   ['downloadTenantReportPdf', [1], { building: { name: 'Building' }, snapshot: { invoiceCount: 1, totalAmount: 100 } }],
   ['downloadTenantMonthInvoicesPdf', [1, '2026-09'], { building: { name: 'Building' }, monthInvoices: [{ tenant_name_snapshot: 'Tenant', total_amount: 100 }] }],

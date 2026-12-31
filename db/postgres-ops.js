@@ -595,16 +595,24 @@ async function getAiLookupStatus(userId) {
   };
 }
 
+// "Remove" / "Clear history" in AI Lookup only hide rows from the user's own list (hidden_by_user_at); the rows stay
+// for admin analytics and intent learning. Until the migration adds the column, the list falls back to the old query.
+const isMissingColumnError = (err) => err && err.code === '42703';
+
 async function getAiQueryHistory(userId, limit = 30) {
   const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
-  const result = await query(
-    `SELECT id, question, response_preview, detected_intent, answer_type, was_fallback, created_at
+  const sql = (hiddenFilter) => `SELECT id, question, response_preview, detected_intent, answer_type, was_fallback, created_at
      FROM ai_query_logs
-     WHERE user_id = $1 AND deleted_at IS NULL
+     WHERE user_id = $1 AND deleted_at IS NULL${hiddenFilter ? ' AND hidden_by_user_at IS NULL' : ''}
      ORDER BY created_at DESC
-     LIMIT $2`,
-    [userId, safeLimit]
-  );
+     LIMIT $2`;
+  let result;
+  try {
+    result = await query(sql(true), [userId, safeLimit]);
+  } catch (err) {
+    if (!isMissingColumnError(err)) throw err;
+    result = await query(sql(false), [userId, safeLimit]);
+  }
   return result.rows.map((row) => ({
     id: Number(row.id),
     question: row.question,
@@ -614,6 +622,27 @@ async function getAiQueryHistory(userId, limit = 30) {
     was_fallback: !!row.was_fallback,
     created_at: row.created_at,
   }));
+}
+
+// Hides one question (id) or all of them (id == null) from the user's AI Lookup history. Returns the number hidden.
+async function hideAiQueryHistory(userId, id = null) {
+  const params = [userId];
+  let where = 'user_id = $1 AND deleted_at IS NULL AND hidden_by_user_at IS NULL';
+  if (id != null) {
+    params.push(Number(id));
+    where += ' AND id = $2';
+  }
+  try {
+    const result = await query(`UPDATE ai_query_logs SET hidden_by_user_at = NOW(), updated_at = NOW(), updated_by = $1 WHERE ${where}`, params);
+    return Number(result.rowCount || 0);
+  } catch (err) {
+    if (isMissingColumnError(err)) {
+      const e = new Error('History removal needs the latest database migration (npm run migrate:postgres).');
+      e.status = 503;
+      throw e;
+    }
+    throw err;
+  }
 }
 
 async function recordAiLookupUsage(userId) {
@@ -2863,6 +2892,7 @@ module.exports = {
   saveAiTrainingExample,
   findAiTrainingExample,
   getAiQueryHistory,
+  hideAiQueryHistory,
   getBankAccounts,
   getBankAccountHistory,
   addBankAccount,

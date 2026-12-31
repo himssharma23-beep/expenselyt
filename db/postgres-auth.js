@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { query, withTransaction } = require('./postgres');
+const notifPrefs = require('../utils/notification-prefs');
 
 const DEFAULT_LOCALE_BY_CURRENCY = {
   INR: 'en-IN',
@@ -1157,22 +1158,55 @@ async function ensureUserNotificationPreferences(userId) {
   );
 }
 
+function isMissingColumn(err) {
+  return err && err.code === '42703';
+}
+
+function notificationMigrationError() {
+  const err = new Error('This needs the latest database migration (npm run migrate:postgres).');
+  err.status = 503;
+  return err;
+}
+
+// Runs the new query; if a column from the latest migration is missing, runs the old one.
+async function queryWithColumnFallback(sql, fallbackSql, params) {
+  try {
+    return await query(sql, params);
+  } catch (err) {
+    if (!isMissingColumn(err) || !fallbackSql) throw err;
+    return query(fallbackSql, params);
+  }
+}
+
+function normalizeNotificationPreferences(userId, row = {}) {
+  return {
+    user_id: Number(userId),
+    push_enabled: row.push_enabled !== false,
+    type_prefs: notifPrefs.normalizeTypePrefs(row.type_prefs),
+    daily_reminder_time: notifPrefs.cleanTime(row.daily_reminder_time, '21:00'),
+    quiet_enabled: !!row.quiet_enabled,
+    quiet_from: notifPrefs.cleanTime(row.quiet_from, '23:00'),
+    quiet_to: notifPrefs.cleanTime(row.quiet_to, '07:00'),
+    time_zone: row.time_zone || null,
+    created_at: row.created_at || null,
+    updated_at: row.updated_at || null,
+  };
+}
+
 async function getUserNotificationPreferences(userId) {
   await ensureUserNotificationPreferences(userId);
-  const result = await query(
+  const result = await queryWithColumnFallback(
+    `SELECT user_id, push_enabled, type_prefs, daily_reminder_time, quiet_enabled, quiet_from, quiet_to, time_zone, created_at, updated_at
+     FROM user_notification_preferences
+     WHERE user_id = $1
+     LIMIT 1`,
     `SELECT user_id, push_enabled, created_at, updated_at
      FROM user_notification_preferences
      WHERE user_id = $1
      LIMIT 1`,
     [userId]
   );
-  const row = result.rows[0] || {};
-  return {
-    user_id: Number(userId),
-    push_enabled: row.push_enabled !== false,
-    created_at: row.created_at || null,
-    updated_at: row.updated_at || null,
-  };
+  return normalizeNotificationPreferences(userId, result.rows[0] || {});
 }
 
 async function updateUserNotificationPreferences(userId, data = {}) {
@@ -1185,6 +1219,46 @@ async function updateUserNotificationPreferences(userId, data = {}) {
        WHERE user_id = $2`,
       [!!data.push_enabled, userId]
     );
+  }
+  const sets = [];
+  const params = [];
+  const add = (column, value) => { params.push(value); sets.push(`${column} = $${params.length}`); };
+  if (data.type_prefs !== undefined) {
+    if (!data.type_prefs || typeof data.type_prefs !== 'object') throw new Error('type_prefs must be an object');
+    const current = await getUserNotificationPreferences(userId);
+    add('type_prefs', JSON.stringify(notifPrefs.normalizeTypePrefs({ ...current.type_prefs, ...data.type_prefs })));
+  }
+  if (data.daily_reminder_time !== undefined) {
+    const t = notifPrefs.cleanTime(data.daily_reminder_time, null);
+    if (!t) throw new Error('Reminder time must look like 21:00');
+    add('daily_reminder_time', t);
+  }
+  if (data.quiet_enabled !== undefined) add('quiet_enabled', !!data.quiet_enabled);
+  if (data.quiet_from !== undefined) {
+    const t = notifPrefs.cleanTime(data.quiet_from, null);
+    if (!t) throw new Error('Quiet hours start must look like 23:00');
+    add('quiet_from', t);
+  }
+  if (data.quiet_to !== undefined) {
+    const t = notifPrefs.cleanTime(data.quiet_to, null);
+    if (!t) throw new Error('Quiet hours end must look like 07:00');
+    add('quiet_to', t);
+  }
+  if (data.time_zone !== undefined) {
+    const tz = notifPrefs.cleanTimeZone(data.time_zone);
+    if (tz) add('time_zone', tz);
+  }
+  if (sets.length) {
+    params.push(userId);
+    try {
+      await query(
+        `UPDATE user_notification_preferences SET ${sets.join(', ')}, updated_at = NOW() WHERE user_id = $${params.length}`,
+        params
+      );
+    } catch (err) {
+      if (isMissingColumn(err)) throw notificationMigrationError();
+      throw err;
+    }
   }
   return getUserNotificationPreferences(userId);
 }
@@ -1245,9 +1319,19 @@ async function getUnreadNotificationCount(userId) {
     `SELECT id, user_id, type, dedupe_key, title, body, target_screen, target_params, data, is_read, read_at, pushed_at, created_at
      FROM user_notifications
      WHERE user_id = $1
-        AND is_read = FALSE`,
+        AND is_read = FALSE
+        AND dismissed_at IS NULL`,
     [userId]
-  );
+  ).catch((err) => {
+    if (!isMissingColumn(err)) throw err;
+    return query(
+      `SELECT id, user_id, type, dedupe_key, title, body, target_screen, target_params, data, is_read, read_at, pushed_at, created_at
+       FROM user_notifications
+       WHERE user_id = $1
+          AND is_read = FALSE`,
+      [userId]
+    );
+  });
   return collapseNotificationRows(result.rows, { limit: Number.MAX_SAFE_INTEGER, offset: 0 }).length;
 }
 
@@ -1258,10 +1342,21 @@ async function listUserNotifications(userId, options = {}) {
     `SELECT id, user_id, type, dedupe_key, title, body, target_screen, target_params, data, is_read, read_at, pushed_at, created_at
      FROM user_notifications
      WHERE user_id = $1
+       AND dismissed_at IS NULL
      ORDER BY created_at DESC, id DESC
      LIMIT 500`,
     [userId]
-  );
+  ).catch((err) => {
+    if (!isMissingColumn(err)) throw err;
+    return query(
+      `SELECT id, user_id, type, dedupe_key, title, body, target_screen, target_params, data, is_read, read_at, pushed_at, created_at
+       FROM user_notifications
+       WHERE user_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT 500`,
+      [userId]
+    );
+  });
   return collapseNotificationRows(result.rows, { limit, offset });
 }
 
@@ -1319,6 +1414,54 @@ async function markAllUserNotificationsRead(userId, isRead = true) {
     [!!isRead, userId]
   );
   return Number(result.rowCount || 0);
+}
+
+// Hides one notification (and its collapsed duplicates) from the user's list.
+async function dismissUserNotification(userId, notificationId) {
+  const existingR = await query(
+    `SELECT id, user_id, type, dedupe_key, title, body, target_screen, target_params, data, is_read, read_at, pushed_at, created_at
+     FROM user_notifications
+     WHERE id = $1 AND user_id = $2
+     LIMIT 1`,
+    [notificationId, userId]
+  );
+  const existing = normalizeNotification(existingR.rows[0] || null);
+  if (!existing) return 0;
+  const groupKey = getNotificationGroupKey(existing);
+  const relatedR = await query(
+    `SELECT id, user_id, type, dedupe_key, data FROM user_notifications WHERE user_id = $1 AND type = $2`,
+    [userId, existing.type]
+  );
+  const ids = relatedR.rows
+    .map((row) => normalizeNotification(row))
+    .filter((row) => getNotificationGroupKey(row) === groupKey)
+    .map((row) => Number(row.id));
+  const targetIds = ids.length ? ids : [Number(notificationId)];
+  try {
+    const result = await query(
+      `UPDATE user_notifications SET dismissed_at = NOW()
+       WHERE user_id = $1 AND id = ANY($2::bigint[]) AND dismissed_at IS NULL`,
+      [userId, targetIds]
+    );
+    return Math.max(1, Number(result.rowCount || 0));
+  } catch (err) {
+    if (isMissingColumn(err)) throw notificationMigrationError();
+    throw err;
+  }
+}
+
+async function clearReadUserNotifications(userId) {
+  try {
+    const result = await query(
+      `UPDATE user_notifications SET dismissed_at = NOW()
+       WHERE user_id = $1 AND is_read = TRUE AND dismissed_at IS NULL`,
+      [userId]
+    );
+    return Number(result.rowCount || 0);
+  } catch (err) {
+    if (isMissingColumn(err)) throw notificationMigrationError();
+    throw err;
+  }
 }
 
 async function getAllActiveUsersForNotifications() {
@@ -2306,6 +2449,8 @@ module.exports = {
   ensureUserNotificationPreferences,
   getUserNotificationPreferences,
   updateUserNotificationPreferences,
+  dismissUserNotification,
+  clearReadUserNotifications,
   createUserNotification,
   markUserNotificationPushed,
   getUnreadNotificationCount,

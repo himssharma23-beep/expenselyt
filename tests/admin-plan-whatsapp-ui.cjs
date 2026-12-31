@@ -11,7 +11,7 @@ test('Admin plan editor saves Live Split WhatsApp limits separately from nudges'
   await page.setOfflineMode(true);
   await page.setContent('<div id="main"><div id="adminContent"></div></div><div id="modalOverlay" style="display:none"><div id="modalContent"></div></div>');
   await page.addStyleTag({path:path.resolve(__dirname,'../public/css/app.css')});
-  for(const name of ['utils','app'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
+  for(const name of ['utils','admin-ui','app'])await page.addScriptTag({path:path.resolve(__dirname,'../public/js/'+name+'.js')});
   await page.evaluate(()=>{
     window.toast=()=>{};
     window.plan={id:7,name:'Pro',pages:['livesplit'],is_active:true,live_split_nudge_enabled:true,live_split_nudge_limit:10,
@@ -22,7 +22,7 @@ test('Admin plan editor saves Live Split WhatsApp limits separately from nudges'
     };
   });
   await page.evaluate(()=>loadAdminPlans());
-  assert.match(await page.$eval('.admin-plan-meta-row',el=>el.textContent),/WhatsApp Reminders: 20\/month · 2\/friend\/day/);
+  assert.match(await page.$eval('.adm-lims',el=>el.textContent),/WhatsApp20\/month · 2\/friend\/day/);
   await page.evaluate(()=>showPlanModal(7));
   await page.waitForSelector('#pLsWaEnabled');
   assert.equal(await page.$eval('#pLsWaHint',el=>el.textContent),'20/month');

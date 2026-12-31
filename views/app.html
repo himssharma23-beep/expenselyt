@@ -30,7 +30,22 @@
 <link rel="stylesheet" href="/css/whatsapp-inbox.css?v=20261230all">
 <link rel="stylesheet" href="/css/society-forms.css?v=20261229confirm">
 <link rel="stylesheet" href="/css/societies.css?v=20261222icons">
-<link rel="stylesheet" href="/css/emi-calculator.css?v=20261105">
+<link rel="stylesheet" href="/css/emi-calculator.css?v=20261230sym">
+<link rel="stylesheet" href="/css/emi-tracker.css?v=20261230fem">
+<link rel="stylesheet" href="/css/planner.css?v=20261230pln">
+<link rel="stylesheet" href="/css/school-kids.css?v=20261230skd">
+<link rel="stylesheet" href="/css/tracker.css?v=20261230trk">
+<link rel="stylesheet" href="/css/habit.css?v=20261230hbt">
+<link rel="stylesheet" href="/css/recurring.css?v=20261230rcr">
+<link rel="stylesheet" href="/css/ai-lookup.css?v=20261230ail">
+<link rel="stylesheet" href="/css/notifications.css?v=20261230ntf">
+<link rel="stylesheet" href="/css/admin.css?v=20261230adm">
+<link rel="stylesheet" href="/css/profile.css?v=20261230prf">
+<link rel="stylesheet" href="/css/dashboard.css?v=20261230nav">
+<link rel="stylesheet" href="/css/sidebar.css?v=20261230nav">
+<link rel="stylesheet" href="/css/reports.css?v=20261231rpt">
+<link rel="stylesheet" href="/css/videos.css?v=20261231vid">
+<link rel="stylesheet" href="/css/categories.css?v=20261231cat">
 <link rel="stylesheet" href="/css/payment-manager-workbooks.css?v=20261110">
 <link rel="stylesheet" href="/css/live-split.css?v=20261229compact">
 <link rel="stylesheet" href="/css/trip-checklist.css?v=20261030sidebar">
@@ -46,58 +61,24 @@
   <div class="app-mobile-brand">
     <img src="/favicon.svg" alt="Expense Lite AI logo" width="28" height="28">
     <div>
-      <div class="app-mobile-title">Expense Lite AI</div>
+      <div class="app-mobile-title" id="sbxMTitle">Expense Lite AI</div>
       <div class="app-mobile-sub">Track &middot; Plan &middot; Ask AI</div>
     </div>
   </div>
+  <button class="sbx-mbell" id="sbxMBell" type="button" aria-label="Notifications" hidden></button>
 </div>
 <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
 <div class="app" id="app">
-  <!-- Sidebar -->
-  <nav class="sidebar" id="sidebar">
-    <div class="logo">
-      <img src="/favicon.svg" alt="Expense Lite AI logo" width="36" height="36" style="flex-shrink:0">
-      <div>
-        <div class="logo-text" style="line-height:1.1">Expense Lite AI</div>
-        <div style="font-size:9px;color:rgba(255,255,255,0.45);letter-spacing:1.2px;font-weight:500;margin-top:1px">TRACK &middot; PLAN &middot; ASK AI</div>
-      </div>
-    </div>
-    <button class="nav-btn active" data-tab="dashboard" onclick="switchTab('dashboard')"><span class="icon">&#9673;</span><span>Dashboard</span></button>
-    <button class="nav-btn" data-tab="expenses" onclick="switchTab('expenses')"><span class="icon">&#8377;</span><span>Expenses</span></button>
-    <button class="nav-btn" data-tab="smartcapture" style="display:none" onclick="switchTab('smartcapture')"><span class="icon">&#10024;</span><span>Smart Capture</span></button>
-    <button class="nav-btn" data-tab="livesplit" onclick="switchTab('livesplit')"><span class="icon">&#10010;</span><span>Split</span></button>
-    <button class="nav-btn" data-tab="petroldivide" onclick="switchTab('petroldivide')"><span class="icon">&#9971;</span><span>Divide Petrol</span></button>
-    <button class="nav-btn" data-tab="trips" onclick="switchTab('trips')"><span class="icon">&#9992;</span><span>Own trips</span></button>
-    <button class="nav-btn" data-tab="videos" onclick="switchTab('videos')"><span class="icon">&#9658;</span><span>Videos</span></button>
-    <button class="nav-btn" data-tab="reports" onclick="switchTab('reports')"><span class="icon">&#9830;</span><span>Reports</span></button>
-    <button class="nav-btn" data-tab="emi" onclick="switchTab('emi')"><span class="icon">%</span><span>EMI Calc</span></button>
-    <button class="nav-btn" data-tab="emitracker" onclick="switchTab('emitracker')"><span class="icon">&#9776;</span><span>My EMIs</span></button>
-    <button class="nav-btn" data-tab="friendemis" onclick="switchTab('friendemis')"><span class="icon">&#9823;</span><span>Friend EMIs</span></button>
-    <button class="nav-btn" data-tab="creditcards" onclick="switchTab('creditcards')"><span class="icon">&#9635;</span><span>Credit Cards</span></button>
-    <button class="nav-btn" data-tab="banks" onclick="switchTab('banks')"><span class="icon">&#8859;</span><span>Bank Accounts</span></button>
-    <button class="nav-btn" data-tab="planner" onclick="switchTab('planner')"><span class="icon">&#9678;</span><span>Planner</span></button>
-    <button class="nav-btn" data-tab="societies" onclick="switchTab('societies')" style="position:relative"><span class="icon">&#8962;</span><span>Societies</span><span id="societiesApprovalBadge" style="display:none;position:absolute;right:10px;top:8px;min-width:18px;height:18px;padding:0 6px;border-radius:999px;background:#d64735;color:#fff;font-size:10px;font-weight:800;align-items:center;justify-content:center">0</span></button>
-    <button class="nav-btn" data-tab="tenants" onclick="switchTab('tenants')" style="position:relative"><span class="icon">&#127968;</span><span>Tenants</span><span id="tenantsApprovalBadge" style="display:none;position:absolute;right:10px;top:8px;min-width:18px;height:18px;padding:0 6px;border-radius:999px;background:#d64735;color:#fff;font-size:10px;font-weight:800;align-items:center;justify-content:center">0</span></button>
-    <button class="nav-btn" data-tab="schoolkids" onclick="switchTab('schoolkids')"><span class="icon">&#127891;</span><span>School Kids</span></button>
-    <button class="nav-btn" data-tab="tracker" onclick="switchTab('tracker')"><span class="icon">&#9672;</span><span>Daily Tracker</span></button>
-    <button class="nav-btn" data-tab="habittracker" onclick="switchTab('habittracker')"><span class="icon">&#9745;</span><span>Habit Tracker</span></button>
-    <button class="nav-btn" data-tab="recurring" onclick="switchTab('recurring')"><span class="icon">&#8635;</span><span>Recurring</span></button>
-    <button class="nav-btn" data-tab="ailookup" onclick="switchTab('ailookup')"><span class="icon">&#10022;</span><span>AI Lookup</span></button>
-    <button class="nav-btn" data-tab="notifications" onclick="switchTab('notifications')" style="position:relative">
-      <span class="icon">&#9711;</span>
-      <span>Notifications</span>
-      <span id="notifUnreadBadge" style="display:none;position:absolute;right:10px;top:8px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ff8a8a;color:#fff;font-size:10px;font-weight:700;align-items:center;justify-content:center;line-height:18px">0</span>
-    </button>
-    <button class="nav-btn" id="adminNavBtn" data-tab="admin" onclick="switchTab('admin')" style="display:none"><span class="icon">&#9881;</span><span>Admin</span></button>
-    <div style="flex:1"></div>
-    <div class="user-box" id="userBox"></div>
-    <button class="nav-btn logout-btn" onclick="logout()"><span class="icon">&#9203;</span><span>Logout</span></button>
+  <!-- Sidebar: rendered by /js/sidebar-ui.js once page access is known -->
+  <nav class="sidebar sbx" id="sidebar" aria-label="Main menu">
+    <div class="sbx-brand"><img src="/favicon.svg" alt="Expense Lite AI" width="34" height="34"><span class="sbx-bt"><b>Expense Lite AI</b><small>TRACK · PLAN · ASK AI</small></span></div>
   </nav>
 
   <!-- Main content area -->
   <div class="main-shell">
     <div id="impersonationBannerMount" class="impersonation-banner-mount"></div>
     <div id="appUpdateBannerMount" class="app-update-banner-mount"></div>
+    <div id="pageTabs" class="sbx-ptabs" hidden></div>
     <main class="main" id="main"></main>
   </div>
 </div>
@@ -112,7 +93,7 @@
 <script src="/js/mobile-app-banner.js?v=20260418b"></script>
 <script src="/js/analytics.js"></script>
 <script src="/js/pdf.js?v=20261102currency"></script>
-<script src="/js/transaction-capture.js?v=20261027a"></script>
+<script src="/js/transaction-capture.js?v=20261230nav"></script>
 <script src="/js/trip-checklist-identity.js?v=20261029"></script>
 <script src="/js/trip-checklist.js?v=20261030sidebar"></script>
 <script src="/js/trip-expense-currency.js?v=20261216trip"></script>
@@ -120,16 +101,33 @@
 <script src="/js/trip-detail-model.js?v=20261030"></script>
 <script src="/js/own-trip-detail.js?v=20261216trip"></script>
 <script src="/js/tenant-invoice-summary.js?v=20261224"></script>
-<script src="/js/emi-calculator-ui.js?v=20261105"></script>
+<script src="/js/emi-calculator-ui.js?v=20261230sym"></script>
+<script src="/js/emi-tracker-ui.js?v=20261230emt"></script>
+<script src="/js/friend-emi-ui.js?v=20261230fem"></script>
+<script src="/js/planner-ui.js?v=20261230pln"></script>
+<script src="/js/school-kids-ui.js?v=20261230skd"></script>
+<script src="/js/tracker-ui.js?v=20261230trk"></script>
+<script src="/js/habit-ui.js?v=20261230hbt"></script>
+<script src="/js/recurring-ui.js?v=20261230rcr"></script>
+<script src="/js/ai-lookup-ui.js?v=20261230ail"></script>
+<script src="/js/notifications-ui.js?v=20261230ntf"></script>
+<script src="/js/admin-ui.js?v=20261230adm"></script>
+<script src="/js/profile-ui.js?v=20261230prf"></script>
+<script src="/js/dashboard-ui.js?v=20261230nav"></script>
+<script src="/js/sidebar-ui.js?v=20261230nav"></script>
+<script src="/js/reports-model.js?v=20261231rpt"></script>
+<script src="/js/reports-ui.js?v=20261231rpt"></script>
 <script src="/js/emi-friend-split-model.js?v=20261110"></script>
 <script src="/js/emi-friend-split-ui.js?v=20261110ownshare"></script>
 <script src="/js/society-forms.js?v=20261222wa"></script>
 <script src="/js/society-reminders.js?v=20261230ticks"></script>
 <script src="/js/whatsapp-inbox.js?v=20261230all"></script>
-<script src="/js/app.js?v=20261230all"></script>
+<script src="/js/app.js?v=20261230nav"></script>
+<script src="/js/categories-ui.js?v=20261231cat"></script>
 <script src="/js/credit-cards.js?v=20261229cc2"></script>
-<script src="/js/admin-push-notifications.js?v=20260529a"></script>
+<script src="/js/admin-push-notifications.js?v=20261230adm"></script>
 <script src="/js/videos.js?v=20260518a"></script>
+<script src="/js/videos-ui.js?v=20261231vid"></script>
 <script src="/js/live-split-currency.js?v=20261104totals"></script>
 <script src="/js/live-split-balances.js?v=20261230bal"></script>
 <script src="/js/live-split-bulk-edit.js?v=20261104"></script>

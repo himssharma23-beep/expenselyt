@@ -4509,8 +4509,14 @@ async function getDashboardData(userId, year) {
   const yearStr = String(year || new Date().getFullYear());
   const currentYear = String(new Date().getFullYear());
   const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
+  const nowDate = new Date();
+  const todayKey = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const prevDate = new Date(nowDate.getFullYear(), nowDate.getMonth() - 1, 1);
+  const prevYear = String(prevDate.getFullYear());
+  const prevMonth = String(prevDate.getMonth() + 1).padStart(2, '0');
 
-  const [monthlyTotalsR, monthlyByTypeR, topItemsR, spendBreakdownR, yearTotalR, monthTotalR, recentExpensesR, yearsR] = await Promise.all([
+  const [monthlyTotalsR, monthlyByTypeR, topItemsR, spendBreakdownR, yearTotalR, monthTotalR, recentExpensesR, yearsR,
+    prevMonthTotalR, monthByTypeR, upcomingR, upcomingCountR, topCategoriesR] = await Promise.all([
     query(
       `SELECT to_char(purchase_date, 'MM') AS month, SUM(amount) AS total, COUNT(*) AS count
        FROM expenses
@@ -4557,10 +4563,10 @@ async function getDashboardData(userId, year) {
     query(
       `SELECT e.*, to_char(e.purchase_date, 'YYYY-MM-DD') AS purchase_date
        FROM expenses e
-       WHERE e.user_id = $1 AND ${yearGuardSql('e')} AND e.deleted_at IS NULL
+       WHERE e.user_id = $1 AND ${yearGuardSql('e')} AND e.deleted_at IS NULL AND e.purchase_date <= $2::date
        ORDER BY e.purchase_date DESC, e.id DESC
        LIMIT 5`,
-      [userId]
+      [userId, todayKey]
     ),
     query(
       `SELECT DISTINCT to_char(purchase_date, 'YYYY') AS year
@@ -4568,8 +4574,47 @@ async function getDashboardData(userId, year) {
        WHERE user_id = $1 AND EXTRACT(YEAR FROM purchase_date)::int BETWEEN 2018 AND $2 AND deleted_at IS NULL
        ORDER BY year DESC`,
       [userId, new Date().getFullYear() + 1]
+    ),
+    query(
+      `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+       FROM expenses
+       WHERE user_id = $1 AND to_char(purchase_date, 'YYYY') = $2 AND to_char(purchase_date, 'MM') = $3 AND deleted_at IS NULL`,
+      [userId, prevYear, prevMonth]
+    ),
+    query(
+      `SELECT is_extra, COALESCE(SUM(amount), 0) AS total
+       FROM expenses
+       WHERE user_id = $1 AND to_char(purchase_date, 'YYYY') = $2 AND to_char(purchase_date, 'MM') = $3 AND deleted_at IS NULL
+       GROUP BY is_extra`,
+      [userId, currentYear, currentMonth]
+    ),
+    query(
+      `SELECT e.*, to_char(e.purchase_date, 'YYYY-MM-DD') AS purchase_date
+       FROM expenses e
+       WHERE e.user_id = $1 AND ${yearGuardSql('e')} AND e.deleted_at IS NULL AND e.purchase_date > $2::date
+       ORDER BY e.purchase_date ASC, e.id ASC
+       LIMIT 6`,
+      [userId, todayKey]
+    ),
+    query(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
+       FROM expenses
+       WHERE user_id = $1 AND ${yearGuardSql()} AND deleted_at IS NULL AND purchase_date > $2::date`,
+      [userId, todayKey]
+    ),
+    query(
+      `SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised') AS category, SUM(amount) AS total, COUNT(*) AS count
+       FROM expenses
+       WHERE user_id = $1 AND to_char(purchase_date, 'YYYY') = $2 AND ${yearGuardSql()} AND deleted_at IS NULL
+       GROUP BY 1
+       ORDER BY total DESC
+       LIMIT 8`,
+      [userId, yearStr]
     )
   ]);
+  const rowsOf = (r) => (r && Array.isArray(r.rows) ? r.rows : []);
+  const monthByType = { fair: 0, extra: 0 };
+  rowsOf(monthByTypeR).forEach((row) => { if (bool(row.is_extra)) monthByType.extra += num(row.total); else monthByType.fair += num(row.total); });
 
   // The same balances as the Live Split page (public/js/live-split-balances.js), every currency converted to the user's.
   let liveSplitSummary = { rows: [], totals: { oweToMe: 0, iOwe: 0, owedCount: 0, oweCount: 0 } };
@@ -4599,6 +4644,13 @@ async function getDashboardData(userId, year) {
     recentExpenses: recentExpensesR.rows.map((row) => ({ ...row, amount: num(row.amount) })),
     years,
     selectedYear: yearStr,
+    today: todayKey,
+    prevMonthTotal: { total: num(rowsOf(prevMonthTotalR)[0]?.total), count: Number(rowsOf(prevMonthTotalR)[0]?.count || 0) },
+    monthByType: { fair: Math.round(monthByType.fair * 100) / 100, extra: Math.round(monthByType.extra * 100) / 100 },
+    upcomingExpenses: rowsOf(upcomingR).map((row) => ({ ...row, amount: num(row.amount) })),
+    upcomingCount: Number(rowsOf(upcomingCountR)[0]?.count || 0),
+    upcomingTotal: num(rowsOf(upcomingCountR)[0]?.total),
+    topCategories: rowsOf(topCategoriesR).map((row) => ({ category: String(row.category || 'Uncategorised'), total: num(row.total), count: Number(row.count) })),
   };
 }
 
@@ -4725,6 +4777,38 @@ async function getReportMonths(userId, year) {
     [userId, String(year)]
   );
   return result.rows.map((row) => ({ ...row, total: num(row.total), fair: num(row.fair), extra: num(row.extra), count: Number(row.count) }));
+}
+
+// One-call data for the Reports page: spend grouped by year, month, category and fair/extra. Future-dated
+// (scheduled) amounts are counted separately so the page can show or hide them. Category names that differ only in
+// case or spacing are merged. rows: [year, month, categoryName, isExtra(0|1), amount, count, schedAmount, schedCount].
+async function getReportSummary(userId) {
+  const [result, todayResult, visible] = await Promise.all([
+    query(
+      `SELECT EXTRACT(YEAR FROM purchase_date)::int AS y,
+              EXTRACT(MONTH FROM purchase_date)::int AS m,
+              lower(btrim(COALESCE(category, ''))) AS cat_key,
+              MIN(btrim(COALESCE(category, ''))) AS cat_name,
+              is_extra,
+              SUM(amount) AS amt,
+              COUNT(*) AS n,
+              SUM(CASE WHEN purchase_date > CURRENT_DATE THEN amount ELSE 0 END) AS s_amt,
+              SUM(CASE WHEN purchase_date > CURRENT_DATE THEN 1 ELSE 0 END) AS s_n
+       FROM expenses
+       WHERE user_id = $1 AND ${yearGuardSql()} AND deleted_at IS NULL
+       GROUP BY 1, 2, 3, 5
+       ORDER BY 1, 2`,
+      [userId]
+    ),
+    query(`SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`),
+    getExpenseCategoryVisibleRows(userId).catch(() => []),
+  ]);
+  const rows = result.rows.map((row) => [
+    Number(row.y), Number(row.m), String(row.cat_name || ''), row.is_extra ? 1 : 0,
+    num(row.amt), Number(row.n), num(row.s_amt), Number(row.s_n),
+  ]);
+  const categories = (visible || []).map((row) => ({ name: String(row.name || '').trim(), icon: row.icon || '' })).filter((row) => row.name);
+  return { rows, categories, today: todayResult.rows[0]?.today || null };
 }
 
 async function _checkTripEdit(userId, tripId) {
@@ -10347,6 +10431,7 @@ module.exports = {
   upsertPublicSiteMetrics,
   getReportYears,
   getReportMonths,
+  getReportSummary,
   createTrip,
   getTrips,
   getTripById,

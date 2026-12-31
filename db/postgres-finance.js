@@ -352,15 +352,23 @@ async function insertEmiExpenses(userId, emiId, isExtra = 0, expenseCategory = n
   await run.query('UPDATE emi_records SET expenses_added = TRUE WHERE id = $1', [emiId]);
 }
 
+// Keep only digits; a 10-digit Indian number is stored without the country code. Empty means no number.
+function normalizeFriendPhone(value) {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+}
+
 async function saveEmiRecord(userId, data) {
   await require('./emi-friend-split').ensureSchema();
   const result = await query(
     `INSERT INTO emi_records (
        user_id, name, description, principal, annual_rate, tenure_months, monthly_emi, total_interest, gst_rate, total_gst,
        total_amount, grand_total, tag, credit_card_id, gst_month_offset, cc_processing_charge, cc_processing_gst_pct,
-       for_friend, friend_name, planner_advance_month, upfront_charge
+       for_friend, friend_name, planner_advance_month, upfront_charge, friend_phone
      )
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
      RETURNING id`,
     [
       userId, data.name, data.description || null, data.principal, data.annual_rate, data.tenure_months,
@@ -369,6 +377,7 @@ async function saveEmiRecord(userId, data) {
       data.gst_month_offset || 0, data.cc_processing_charge || null, data.cc_processing_gst_pct || null,
       !!data.for_friend, data.friend_name || null, data.planner_advance_month ? 1 : 0,
       data.upfront_charge != null ? Math.max(0,Number(data.upfront_charge)||0) : null,
+      normalizeFriendPhone(data.friend_phone),
     ]
   );
   return Number(result.rows[0].id);
@@ -452,6 +461,10 @@ async function updateEmiRecord(userId, id, data) {
   if (data.credit_card_id !== undefined) { fields.push(`credit_card_id = $${fields.length + 1}`); params.push(data.credit_card_id || null); }
   if (data.gst_month_offset !== undefined) { fields.push(`gst_month_offset = $${fields.length + 1}`); params.push(data.gst_month_offset || 0); }
   if (data.friend_name !== undefined) { fields.push(`friend_name = $${fields.length + 1}`); params.push(data.friend_name || null); }
+  if (data.friend_phone !== undefined) {
+    await require('./emi-friend-split').ensureSchema();
+    fields.push(`friend_phone = $${fields.length + 1}`); params.push(normalizeFriendPhone(data.friend_phone));
+  }
   if (data.planner_advance_month !== undefined) { fields.push(`planner_advance_month = $${fields.length + 1}`); params.push(data.planner_advance_month ? 1 : 0); }
   if (!fields.length) return;
   params.push(id, userId);
