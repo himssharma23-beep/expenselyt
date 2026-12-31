@@ -71,6 +71,7 @@ const { writeAdminAuditEntry } = require('../utils/admin-audit');
 const { portalAppAuth } = require('../utils/portal-app-auth');
 const { societyDemoOtpFor, tenantDemoOtpFor } = require('../utils/portal-demo-login');
 const { inferUploadKindFromRequest, multerFileFilterFor, validateUploadedFile } = require('../utils/upload-security');
+const { todayIso } = require('../utils/request-date');
 
 const VIDEO_MOBILE_CACHE_DIR = path.resolve(process.cwd(), 'data', 'video-mobile-cache');
 const VIDEO_AUDIO_CACHE_DIR = path.resolve(process.cwd(), 'data', 'video-audio-cache');
@@ -2176,7 +2177,7 @@ function buildAiLookupOpenAiContext(summary, currentUser) {
       locale_code: currentUser?.locale_code || 'en-IN',
       time_zone: currentUser?.time_zone || 'Asia/Kolkata',
     },
-    as_of: summary?.as_of || new Date().toISOString().slice(0, 10),
+    as_of: summary?.as_of || todayIso(),
     current_month: summary?.current_month || '',
     totals: {
       total_expense_current_month: Number(summary?.total_expense_current_month || 0),
@@ -2425,7 +2426,7 @@ function buildAiLookupFactBundle(question, summary, currentUser) {
   const monthKey = aiExtractMonthKey(q, summary);
   const recentExpenses = Array.isArray(summary?.recent_expenses) ? summary.recent_expenses : [];
   const recentPetrolEntries = Array.isArray(summary?.petrol_recent_entries) ? summary.petrol_recent_entries : [];
-  const today = summary?.as_of || new Date().toISOString().slice(0, 10);
+  const today = summary?.as_of || todayIso();
 
   if (asksAboutPetrol && dateKey) {
     const dayRow = aiFindPetrolDayRow(summary, dateKey);
@@ -2712,7 +2713,7 @@ async function parseExpenseMessageWithOpenAi(message, banks = [], cards = []) {
   ].join(' ');
 
   const userPrompt = JSON.stringify({
-    today: new Date().toISOString().slice(0, 10),
+    today: todayIso(),
     message: String(message || ''),
     available_banks: bankOptions,
     available_cards: cardOptions,
@@ -2784,7 +2785,7 @@ async function parseExpenseMessageWithOpenAi(message, banks = [], cards = []) {
     detected_type: sourceType === 'credit_card' ? 'credit_card' : 'bank',
     transaction_direction: 'debit',
     amount: Number(parsed.amount || 0) || 0,
-    purchase_date: String(parsed.purchase_date || '').slice(0, 10) || new Date().toISOString().slice(0, 10),
+    purchase_date: String(parsed.purchase_date || '').slice(0, 10) || todayIso(),
     item_name: String(parsed.item_name || parsed.merchant || 'Payment').trim() || 'Payment',
     merchant: String(parsed.merchant || '').trim(),
     category: String(parsed.category || '').trim(),
@@ -2926,7 +2927,7 @@ function guessCardMatchFromText(text, cardOptions = []) {
 
 function normalizeVoiceExpenseDate(value) {
   const cleaned = String(value || '').trim().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(cleaned) ? cleaned : new Date().toISOString().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(cleaned) ? cleaned : todayIso();
 }
 
 function normalizeVoiceExpenseEntry(raw, transcript, bankOptions = [], cardOptions = []) {
@@ -3051,7 +3052,7 @@ async function parseVoiceExpenseEntriesWithOpenAi(message, banks = [], cards = [
   ].join(' ');
 
   const userPrompt = JSON.stringify({
-    today: new Date().toISOString().slice(0, 10),
+    today: todayIso(),
     voice_note_transcript: String(message || ''),
     available_banks: bankOptions,
     available_cards: cardOptions,
@@ -3335,7 +3336,7 @@ async function applyVoiceExpenseEditsWithOpenAi(message, currentEntries = [], ba
   ].join(' ');
 
   const userPrompt = JSON.stringify({
-    today: new Date().toISOString().slice(0, 10),
+    today: todayIso(),
     voice_note_transcript: String(message || ''),
     current_entries: normalizedCurrent,
     available_banks: bankOptions,
@@ -3877,7 +3878,7 @@ async function parseLiveSplitVoiceWithOpenAi({ message, mode = 'split', currentE
         {
           role: 'user',
           content: [{ type: 'input_text', text: JSON.stringify({
-            today: new Date().toISOString().slice(0, 10),
+            today: todayIso(),
             mode,
             voice_note_transcript: String(message || ''),
             current_entries: currentEntries,
@@ -6069,8 +6070,7 @@ function inferImportedTripStatus(startDate, endDate, rawStatus) {
   if (['pending', 'upcoming', 'ongoing', 'completed', 'cancelled'].includes(normalizedStatus)) {
     return normalizedStatus;
   }
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(`${todayIso()}T00:00:00`);
   const start = startDate ? new Date(`${startDate}T00:00:00`) : null;
   const end = endDate ? new Date(`${endDate}T00:00:00`) : null;
   if (end && end < today) return 'completed';
@@ -7901,6 +7901,7 @@ router.post('/live-split/trips/:id(\\d+)/add-to-expense', async (req, res) => {
       getCoreDb().addLiveSplitTripToExpense(req.session.userId, req.params.id, {
         expense_type: req.body?.expense_type,
         category: req.body?.category,
+        subcategory: req.body?.subcategory,
       })
     );
     res.json({ success: true, ...result });
@@ -10570,7 +10571,7 @@ router.get('/v1/admin/push-notifications/logs/export.csv', requireAdmin, async (
       notification_id: req.query.notification_id,
     }));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="notification-logs-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="notification-logs-${todayIso()}.csv"`);
     res.send(csv);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -11303,7 +11304,7 @@ function aiDateKeyValue(value) {
 function aiExtractDateKey(question, summary) {
   const raw = String(question || '').trim();
   const normalized = raw.toLowerCase().replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
-  const today = String(summary?.as_of || new Date().toISOString().slice(0, 10));
+  const today = String(summary?.as_of || todayIso());
 
   if (/\btoday\b/.test(normalized)) return today;
   if (/\byesterday\b/.test(normalized)) {
@@ -11743,7 +11744,7 @@ function aiAnswerFromSummary(question, summary, currentUser) {
   const dailyTrackers = Array.isArray(summary?.daily_trackers) ? summary.daily_trackers : [];
   const habitTrackers = Array.isArray(summary?.habit_trackers) ? summary.habit_trackers : [];
   const liveSplitBalances = Array.isArray(summary?.live_split_balances) ? summary.live_split_balances : [];
-  const today = summary?.as_of || new Date().toISOString().slice(0, 10);
+  const today = summary?.as_of || todayIso();
   const todayExpenses = recentExpenses.filter((row) => aiDateKeyValue(row?.purchase_date) === aiDateKeyValue(today));
   const dayExpenses = dateKey ? recentExpenses.filter((row) => aiDateKeyValue(row?.purchase_date) === aiDateKeyValue(dateKey)) : [];
   const dayPetrolEntries = dateKey ? petrolRecentEntries.filter((row) => aiDateKeyValue(row?.entry_date) === aiDateKeyValue(dateKey)) : [];

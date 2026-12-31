@@ -21,7 +21,7 @@
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const TILES = ['#B4533A', '#2F55B5', '#8E5BA8', '#C27C0E', '#2F7A6B', '#B4235F', '#5C6BC0', '#3B7EA1', '#6B7A71'];
   const ROUTES = ['Home to office', 'Office to home'];
-  const today = () => (typeof todayStr === 'function' ? todayStr() : new Date().toISOString().slice(0, 10));
+  const today = () => (typeof todayStr === 'function' ? todayStr() : (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date()));
   const monthName = (key) => {
     const m = String(key || '').match(/^(\d{4})-(\d{2})$/);
     return m ? `${MONTH[Number(m[2]) - 1]} ${m[1]}` : String(key || '');

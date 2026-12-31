@@ -121,7 +121,7 @@ async function ensureExpenseIncomeHistoryLoaded(force = false) {
           id: `income-${bank.id}-${entry.id || entry.created_at || Math.random()}`,
           item_name: String(entry?.note || '').trim() || 'Income Added',
           amount: Number(entry?.amount || 0),
-          purchase_date: bankHistoryDateOnly(entry?.transaction_date || entry?.created_at) || new Date().toISOString().slice(0, 10),
+          purchase_date: bankHistoryDateOnly(entry?.transaction_date || entry?.created_at) || todayStr(),
           is_extra: false,
           is_income_history: true,
           bank_account_id: Number(bank?.id || 0) || null,
@@ -5072,7 +5072,7 @@ async function saveEmiCalc(andActivate) {
     if (!_expenseCategories.length) await loadExpenseCategories();
     showModal(`<div class="modal-title">Activate EMI</div>
       <p style="color:var(--t2);font-size:14px;margin-bottom:16px">Choose the EMI start date. Installment schedule will be generated from this date.</p>
-      <label class="fl">Start Date<input class="fi" type="date" id="emiStartDate" value="${new Date().toISOString().slice(0,10)}"></label>
+      <label class="fl">Start Date<input class="fi" type="date" id="emiStartDate" value="${todayStr()}"></label>
       <label class="fl" style="flex-direction:row;align-items:center;gap:8px;margin-top:12px">
         <input type="checkbox" id="emiAddExpenses" checked style="width:auto;margin:0" onchange="_emiExpTypeToggle()"> Add installments to Expenses</label>
       <div id="emiExpTypeWrap" style="margin-top:10px">
@@ -15963,12 +15963,9 @@ async function deleteSocietyMemberBalanceSettlement(settlementId) {
       if (typeof value === 'string') {
         const raw = value.trim();
         if (!raw) return '';
-        if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-        const parsed = new Date(raw);
-        return Number.isNaN(parsed.getTime()) ? raw.slice(0, 10) : parsed.toISOString().slice(0, 10);
+        return dateOnlyFromValue(raw) || raw.slice(0, 10);
       }
-      const parsed = new Date(value);
-      return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+      return dateOnlyFromValue(value);
     };
     const members = Array.isArray(_societyDetail?.members) ? _societyDetail.members : [];
     const candidateOptions = members.map((member) => {

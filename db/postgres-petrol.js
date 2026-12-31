@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { query, withTransaction } = require('./postgres');
+const { todayIso } = require('../utils/request-date');
 
 let schemaEnsured = false;
 
@@ -584,7 +585,7 @@ async function savePetrolDivideMonthConfig(userId, data = {}) {
 async function addPetrolDivideEntry(userId, data = {}) {
   await ensureSchema();
   const monthKey = normalizeMonthKey(data.month_key);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const entryDate = normalizeDate(data.entry_date || today, today);
   if (String(entryDate).slice(0, 7) !== monthKey) {
     throw validationError('Entry date must be within selected month');

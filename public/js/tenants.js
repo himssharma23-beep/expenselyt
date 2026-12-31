@@ -2551,7 +2551,7 @@ function showTenantInvoiceModal(recordId, options = {}) {
   const roommateCount = Math.max(1, tenantRoomActiveTenants(room).length || 1);
   const splitConfig = tenantDefaultSplitConfig(roommateCount > 1);
   const invoiceMonth = String(options.invoiceMonth || tenantCurrentMonthKey()).trim() || tenantCurrentMonthKey();
-  const dueDate = String(options.dueDate || new Date().toISOString().slice(0, 10)).trim() || new Date().toISOString().slice(0, 10);
+  const dueDate = String(options.dueDate || tenantLocalDateValue(new Date())).trim() || tenantLocalDateValue(new Date());
   const readingDefaults = tenantInvoiceReadingDefaults(tenant, invoiceMonth);
   const previousUnits = readingDefaults.previousUnits;
   const currentUnits = readingDefaults.currentUnits;
@@ -2603,7 +2603,7 @@ function changeTenantInvoiceModalTenant(value) {
   if (!tenantId) return;
   showTenantInvoiceModal(tenantId, {
     invoiceMonth: document.getElementById('tenantInvoiceMonth')?.value || tenantCurrentMonthKey(),
-    dueDate: document.getElementById('tenantInvoiceDueDate')?.value || new Date().toISOString().slice(0, 10),
+    dueDate: document.getElementById('tenantInvoiceDueDate')?.value || tenantLocalDateValue(new Date()),
   });
 }
 

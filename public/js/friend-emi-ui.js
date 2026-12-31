@@ -22,7 +22,7 @@
   const friendOf = r => String(r.friend_name || '').trim() || 'Friend';
   const firstName = name => String(name || '').trim().split(/\s+/)[0] || 'there';
   const attr = v => escHtml(JSON.stringify(String(v)));
-  const today = () => (typeof todayStr === 'function' ? todayStr() : new Date().toISOString().slice(0, 10));
+  const today = () => (typeof todayStr === 'function' ? todayStr() : (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date()));
   const thisMonth = () => (typeof currentMonthStr === 'function' ? currentMonthStr() : today().slice(0, 7));
 
   // Panel-only state.

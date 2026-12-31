@@ -22,7 +22,7 @@
   const money = n => (typeof fmtCur === 'function' ? fmtCur(n) : '₹' + r2(n).toLocaleString('en-IN'));
   const cur0 = n => money(r2(n)).replace(/[.,]00(?=\D*$)/, '');
   const esc = s => (typeof escHtml === 'function' ? escHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
-  const today = () => (typeof todayStr === 'function' ? todayStr() : new Date().toISOString().slice(0, 10));
+  const today = () => (typeof todayStr === 'function' ? todayStr() : (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date()));
   const dayMon = v => { const d = iso(v); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? Number(d.slice(8, 10)) + ' ' + MON3[Number(d.slice(5, 7)) - 1] : ''; };
   const fullDate = v => { const d = iso(v); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? dayMon(d) + ' ' + d.slice(0, 4) : ''; };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;

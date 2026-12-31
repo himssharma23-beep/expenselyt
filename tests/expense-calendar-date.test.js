@@ -95,7 +95,7 @@ test('dashboard and financial lookups return the saved expense date as text', as
     return { rows: [{ purchase_date: returnsText ? date : databaseMidnight, amount: '25.00' }] };
   };
   const context = vm.createContext({
-    query, num: Number, yearGuardSql: () => 'TRUE', _localDate: () => date,
+    query, num: Number, yearGuardSql: () => 'TRUE', _localDate: () => date, todayIso: () => date,
     pgOpsDb: { getBankAccounts: async () => [] },
     getLiveSplitFriends: async () => [], getLiveSplitGroups: async () => [], getReceivedLiveSplitShares: async () => [],
     computeLiveSplitDashboardSummary: () => ({ totals: { oweToMe: 0, iOwe: 0 }, rows: [] }),

@@ -1,5 +1,6 @@
 const { query, withTransaction } = require('./postgres');
 const pgOpsDb = require('./postgres-ops');
+const { todayIso } = require('../utils/request-date');
 
 function num(value) {
   return Number(value || 0);
@@ -81,7 +82,7 @@ async function getCcCycleForDate(cardId, userId, txnDate, client = null) {
 
   const dueEnd = new Date(`${cycleEnd}T00:00:00`);
   dueEnd.setDate(dueEnd.getDate() + Number(card.due_days || 20));
-  const today = _localDate(new Date());
+  const today = todayIso();
   const status = cycleEnd < today ? 'billed' : 'open';
   try {
     const inserted = await run.query(
@@ -168,7 +169,7 @@ async function syncEmiRecordTotals(emiId, newMonthlyEmi, client = null) {
 }
 
 function computeEmiLiveTotals(record, installments) {
-  const today = _localDate(new Date());
+  const today = todayIso();
   const paidCount = installments.filter((item) => num(item.paid_amount) >= num(item.emi_amount) * 0.999).length;
   const partialCount = installments.filter((item) => num(item.paid_amount) > 0 && num(item.paid_amount) < num(item.emi_amount) * 0.999).length;
   const totalPaid = Math.round(installments.reduce((sum, item) => sum + num(item.paid_amount), 0) * 100) / 100;
@@ -635,7 +636,7 @@ async function payInstallment(userId, instId, paidAmount, paidDate, notes, bankA
       `UPDATE emi_installments
        SET paid_amount = $1, paid_date = $2, notes = $3, bank_account_id = $4
        WHERE id = $5`,
-      [nextPaid, nextPaid > 0 ? (paidDate || _localDate(new Date())) : null, notes || null, nextBankId, instId]
+      [nextPaid, nextPaid > 0 ? (paidDate || todayIso()) : null, notes || null, nextBankId, instId]
     );
     if (prevBankId && nextBankId && prevBankId === nextBankId) {
       const diff = nextPaid - prevPaid;
@@ -1019,7 +1020,7 @@ async function getPreviewDataForMonth(userId, month, billingDb = null) {
 }
 
 async function getUserFinancialSummary(userId) {
-  const today = _localDate(new Date());
+  const today = todayIso();
   const currentMonth = today.slice(0, 7);
   const [banks, expYearlyR, expMonthlyR, expCategoryR, expDailyR, recentExpensesR, friendsR, emisR, cardsR, tripsR, plannerPaymentsR, defaultsR] = await Promise.all([
     pgOpsDb.getBankAccounts(userId),

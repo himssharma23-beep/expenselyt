@@ -15,7 +15,7 @@
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const PALETTE = [['#123F2A', '#2A7A55'], ['#1D3B4F', '#2F6E8E'], ['#3A2A1A', '#9A6A2A'], ['#2B2148', '#5C4A9A'], ['#3B1F2B', '#8E3B5A']];
-  const today = () => (typeof todayStr === 'function' ? todayStr() : new Date().toISOString().slice(0, 10));
+  const today = () => (typeof todayStr === 'function' ? todayStr() : (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date()));
   const ymd = (raw) => {
     if (!raw) return '';
     const s = typeof normalizeInputDate === 'function' ? normalizeInputDate(raw) : '';

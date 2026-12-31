@@ -40,6 +40,7 @@ function store({ datesAsObjects = true, offset = 1, due = '2026-11-10', processi
   const context=vm.createContext({ Date, module:{exports:{}}, require:name=>{
     if (name==='./postgres') return { query,withTransaction:fn=>fn({query}) };
     if (name==='./postgres-ops') return {};
+    if (name==='../utils/request-date') return require('../utils/request-date');
     throw new Error(name);
   } });
   vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../db/postgres-finance.js'),'utf8'),context);

@@ -8,6 +8,7 @@ const { query, withTransaction } = require('./postgres');
 const pgBillingDb = require('./postgres-billing');
 const { buildTripPaymentObligations } = require('../utils/trip-payment-obligations');
 const { detectRasterImageMime } = require('../utils/upload-security');
+const { todayIso } = require('../utils/request-date');
 
 const SOCIETY_PAYMENT_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -2293,7 +2294,8 @@ async function createLiveSplitTrip(userId, data) {
   await ensureLiveSplitCurrencySchema();
   return withTransaction(async (client) => {
     const name = normalizeText(data?.name, 'Trip name', 120);
-    const startDate = normalizeDateValue(data?.start_date, 'Start date');
+    // Trip dates are optional when creating; the start date defaults to today in the user's time zone.
+    const startDate = data?.start_date ? normalizeDateValue(data.start_date, 'Start date') : todayIso();
     const endDate = data?.end_date ? normalizeDateValue(data.end_date, 'End date') : null;
     if (endDate && endDate < startDate) throw validationError('End date cannot be before start date');
     const showAddToExpenseOption = data?.show_add_to_expense_option !== false;
@@ -2605,9 +2607,10 @@ async function addLiveSplitTripToExpense(userId, tripId, data = {}) {
     const myShareAmount = normalizeAmount(stats.my_share_amount || 0);
     if (!(myShareAmount > 0)) throw validationError('Your trip share is zero, so nothing can be added to expenses');
     const tripName = String(access.name || 'Live Split Trip').trim() || 'Live Split Trip';
-    const purchaseDate = stats.latest_divide_date || access.end_date || access.start_date || new Date().toISOString().slice(0, 10);
+    const purchaseDate = stats.latest_divide_date || access.end_date || access.start_date || todayIso();
     const isExtra = String(data?.expense_type || '').trim().toLowerCase() === 'extra';
     const category = normalizeOptionalText(data.category, 80);
+    const subcategory = category ? normalizeOptionalText(data.subcategory, 80) : null;
     const existingR = await client.query(
       `SELECT id
        FROM expenses
@@ -2624,21 +2627,22 @@ async function addLiveSplitTripToExpense(userId, tripId, data = {}) {
         `UPDATE expenses
          SET item_name = $1,
              category = COALESCE($2, category, 'Live Split Trip'),
+             subcategory = CASE WHEN $2::text IS NULL THEN subcategory ELSE $8 END,
              amount = $3,
              purchase_date = $4,
              is_extra = $5,
              updated_at = NOW(),
              updated_by = $6
           WHERE id = $7`,
-        [tripName, category, myShareAmount, purchaseDate, isExtra, uid, Number(existingR.rows[0].id)]
+        [tripName, category, myShareAmount, purchaseDate, isExtra, uid, Number(existingR.rows[0].id), subcategory]
       );
       return { id: Number(existingR.rows[0].id), total_amount: totalAmount, my_share_amount: myShareAmount, updated: true, is_extra: isExtra };
     }
     const insertR = await client.query(
-      `INSERT INTO expenses (user_id, item_name, category, amount, purchase_date, is_extra, source, source_id, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, 'live_split_trip', $7, $1, $1)
+      `INSERT INTO expenses (user_id, item_name, category, subcategory, amount, purchase_date, is_extra, source, source_id, created_by, updated_by)
+       VALUES ($1, $2, $3, $8, $4, $5, $6, 'live_split_trip', $7, $1, $1)
        RETURNING id`,
-      [uid, tripName, category || 'Live Split Trip', myShareAmount, purchaseDate, isExtra, tid]
+      [uid, tripName, category || 'Live Split Trip', myShareAmount, purchaseDate, isExtra, tid, subcategory]
     );
     return { id: Number(insertR.rows[0].id), total_amount: totalAmount, my_share_amount: myShareAmount, updated: false, is_extra: isExtra };
   });
@@ -3184,6 +3188,7 @@ async function addLiveSplitShareToExpense(userId, groupId, data = {}) {
     if (!(amount > 0)) throw validationError('No personal share to add');
     const existing = (await client.query("SELECT id FROM expenses WHERE user_id = $1 AND source = 'live_split' AND source_id = $2 AND deleted_at IS NULL ORDER BY id LIMIT 1", [userId, groupId])).rows[0];
     const id = existing?.id || await addExpense(userId, { item_name: group.details, amount, category: data.category,
+      subcategory: data.category ? data.subcategory : null,
       purchase_date: formatDateOnlyValue(group.divide_date), is_extra: !!data.is_extra, source: 'live_split', source_id: groupId }, client);
     await syncGroupFinance(client, Number(groupId));
     return { id: Number(id), already_added: !!existing };
@@ -5106,7 +5111,7 @@ function normalizeTripExpensePayload(data = {}, userCurrencyCode = 'INR', existi
   const expenseType = normalizeTripExpenseType(
     isSettlement ? String(data.expense_type || '').trim() || 'Settlement' : data.expense_type
   );
-  const expenseDate = normalizeDateValue(data.expense_date || new Date().toISOString().slice(0, 10), 'Expense date');
+  const expenseDate = normalizeDateValue(data.expense_date || todayIso(), 'Expense date');
   const defaultCurrencyCode = normalizeCoreCurrencyCode(userCurrencyCode || 'INR');
   const originalCurrencyCode = normalizeCoreCurrencyCode(data.original_currency_code || defaultCurrencyCode);
   const originalAmount = data.original_amount === undefined || data.original_amount === null || data.original_amount === ''
@@ -5986,7 +5991,7 @@ async function bulkUpdateTripExpenseShares(userId, tripId, data = {}) {
 async function finalizeTrip(userId, tripId, data = {}) {
   return withTransaction(async (client) => {
     const trip = await _loadTripFinalizeData(userId, tripId, client);
-    const today = normalizeDateValue(data.txn_date || new Date().toISOString().slice(0, 10), 'Trip finalization date');
+    const today = normalizeDateValue(data.txn_date || todayIso(), 'Trip finalization date');
     const expenseCategory = normalizeOptionalText(data.category, 80);
     const peopleMap = _buildTripSettlementSnapshot(trip, data.friend_ids || {}, data.self_member_key || null);
     const liveSplitFriendIds = Object.entries(data.live_split_friend_ids || {}).reduce((acc, [key, value]) => {
@@ -7408,7 +7413,7 @@ function currentDateKey() {
   try {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   } catch (err) {
-    return new Date().toISOString().slice(0, 10);
+    return todayIso();
   }
 }
 
@@ -8207,7 +8212,7 @@ async function saveSocietyContribution(userId, societyId, memberId, data = {}) {
 async function addSocietyExpense(userId, societyId, data = {}) {
   const society = await getSocietyOwnedByUser(userId, societyId);
   if (!society) throw validationError('Society not found');
-  const expenseDate = normalizeDateValue(data.expense_date || new Date().toISOString().slice(0, 10), 'Expense date');
+  const expenseDate = normalizeDateValue(data.expense_date || todayIso(), 'Expense date');
   const entryType = resolveSocietyEntryType(data, 'expense');
   const attachmentPath = normalizeOptionalText(data.attachment_path || '', 255);
   const attachmentName = normalizeOptionalText(data.attachment_name || '', 255);
@@ -10046,7 +10051,7 @@ async function addSchoolKidExpense(userId, kidId, data = {}) {
       [
         kidId,
         classId,
-        normalizeDateValue(data.expense_date || new Date().toISOString().slice(0, 10), 'Expense date'),
+        normalizeDateValue(data.expense_date || todayIso(), 'Expense date'),
         normalizeText(data.item_name, 'Expense item', 160),
         normalizeAmount(data.amount, 'Expense amount'),
         normalizeOptionalText(data.notes, 500),
@@ -10135,7 +10140,7 @@ async function replaceSchoolKidClassExpenses(userId, kidId, classId, expenses = 
         [
           kidId,
           classId,
-          normalizeDateValue(item.expense_date || new Date().toISOString().slice(0, 10), 'Expense date'),
+          normalizeDateValue(item.expense_date || todayIso(), 'Expense date'),
           normalizeText(item.item_name, 'Expense item', 160),
           normalizeAmount(item.amount, 'Expense amount'),
           normalizeOptionalText(item.notes, 500),

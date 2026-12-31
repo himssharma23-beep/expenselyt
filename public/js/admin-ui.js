@@ -29,7 +29,7 @@
     const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return `${m[1]}-${m[2]}-${m[3]}`;
     const d = new Date(v);
-    return isNaN(d) ? '' : d.toISOString().slice(0, 10);
+    return isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
   function fd(v) {
     const iso = dateOnly(v);
@@ -623,7 +623,7 @@
   function showNewSubModal() {
     const users = _adminSubUsers || [];
     const plans = _adminSubPlans || [];
-    const today = typeof todayStr === 'function' ? todayStr() : new Date().toISOString().slice(0, 10);
+    const today = typeof todayStr === 'function' ? todayStr() : (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date());
     openAdmModal({
       icon: '↻', title: 'New subscription', sub: 'Give a user a plan',
       body: `<div class="adm-form">

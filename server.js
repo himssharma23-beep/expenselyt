@@ -49,10 +49,13 @@ app.use(corsForApp);
 // Meta verifies this callback without an Expense Lite session.
 app.get('/api/whatsapp/webhook', require('./routes/whatsapp-verification'));
 const societyWhatsApp = require('./utils/society-whatsapp');
+const { requestTimeZoneMiddleware } = require('./utils/request-date');
 app.post('/api/whatsapp/webhook', express.raw({type:'application/json', limit:'2mb', inflate:false}), societyWhatsApp.webhook);
 
 // ─── Middleware ───────────────────────────────────────────────
 app.use(express.json({ limit: '25mb' }));
+// Remember the device time zone so "today" means the user's day (utils/request-date.js).
+app.use(requestTimeZoneMiddleware);
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(cookieParser());
 

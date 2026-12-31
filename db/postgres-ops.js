@@ -1,4 +1,5 @@
 const { query, withTransaction } = require('./postgres');
+const { todayIso } = require('../utils/request-date');
 let recurringSchemaEnsured = false;
 
 function num(value) {
@@ -490,7 +491,7 @@ async function autoAddCompletedTrackerExpenses(userId) {
 }
 
 async function getAiLookupStatus(userId) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const DEFAULT_FREE_LIMIT = 10;
   const [usageR, activeSubR, userR] = await Promise.all([
     query('SELECT query_count FROM ai_lookup_usage WHERE user_id = $1 AND usage_date = $2 LIMIT 1', [userId, today]),
@@ -646,7 +647,7 @@ async function hideAiQueryHistory(userId, id = null) {
 }
 
 async function recordAiLookupUsage(userId) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   await query(
     `INSERT INTO ai_lookup_usage (user_id, usage_date, query_count, updated_at)
      VALUES ($1, $2, 1, NOW())
@@ -1414,7 +1415,7 @@ async function payMonthlyPayment(userId, id, paidAmount, paidDate, bankAccountId
     const prevPaid = parseFloat(payment.paid_amount) || 0;
     const amount = parseFloat(payment.amount) || 0;
     const status = paid <= 0 ? 'pending' : paid >= amount - 0.01 ? 'paid' : 'partial';
-    const effectivePaidDate = paid > 0 ? (normalizeDateValue(paidDate, 'Paid date') || _localDate(new Date())) : null;
+    const effectivePaidDate = paid > 0 ? (normalizeDateValue(paidDate, 'Paid date') || todayIso()) : null;
     const prevBankId = normalizeBankAccountId(payment.bank_account_id) || await getDefaultBankAccountId(userId, client);
     const requestedBankId = bankAccountId !== undefined ? normalizeBankAccountId(bankAccountId) : normalizeBankAccountId(payment.bank_account_id);
     const nextBankId = paid > 0 ? (requestedBankId || await getDefaultBankAccountId(userId, client)) : null;
@@ -1502,7 +1503,7 @@ async function updateDailyTracker(userId, id, data) {
     if (!Number.isFinite(defaultQty) || defaultQty < 0) throw validationError('Default quantity cannot be negative');
     const expenseBankAccountId = normalizeBankAccountId(data.expense_bank_account_id);
     const expenseCategory = normalizeOptionalText(data.expense_category, 80);
-    const today = _localDate(new Date());
+    const today = todayIso();
     const tomorrow = new Date(`${today}T12:00:00`);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const effectiveFrom = _localDate(tomorrow);

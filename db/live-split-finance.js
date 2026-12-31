@@ -74,7 +74,7 @@ async function syncLiveSplitFinance(client, deps, groupId, finance = null, remov
   if (!remove && finance?.add_expense && !seenUsers.has(ownerId)) {
     const share = personalShare(group, splits, ownerId);
     if (share > 0) await deps.addExpense(ownerId, { item_name: group.details, amount: share, purchase_date: group.divide_date,
-      category: finance.category || null, is_extra: !!finance.is_extra, source: 'live_split', source_id: groupId }, client);
+      category: finance.category || null, subcategory: finance.category ? finance.subcategory || null : null, is_extra: !!finance.is_extra, source: 'live_split', source_id: groupId }, client);
   }
   const card = await deps.billing.getCcTxnBySource(ownerId, 'live_split', groupId, client);
   const cardId = Number(card?.card_id || finance?.card_id) || null;

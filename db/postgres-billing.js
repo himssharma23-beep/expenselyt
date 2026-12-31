@@ -1,4 +1,5 @@
 const { query, withTransaction } = require('./postgres');
+const { todayIso } = require('../utils/request-date');
 
 let ccBillMatchColumnsReadyPromise = null;
 
@@ -148,7 +149,7 @@ function _parseDateInput(value, label = 'Date') {
 }
 
 function getCcCyclePeriod(billGenDay) {
-  const today = new Date();
+  const today = new Date(`${todayIso()}T12:00:00`);
   const day = today.getDate();
   const y = today.getFullYear();
   const m = today.getMonth();
@@ -451,7 +452,7 @@ async function getOrCreateCycleForPeriod(cardId, userId, cycleStart, cycleEnd, d
   await lockCyclePeriod(run, userId, cardId, cycleStart, cycleEnd);
   const existing = await findExactCycle(run, cardId, userId, cycleStart, cycleEnd);
   if (existing) return existing;
-  const today = _localDate(new Date());
+  const today = todayIso();
   const status = cycleEnd < today ? 'billed' : 'open';
   const insertR = await run.query(
     `INSERT INTO cc_cycles (user_id, card_id, cycle_start, cycle_end, due_date, status)
@@ -463,7 +464,7 @@ async function getOrCreateCycleForPeriod(cardId, userId, cycleStart, cycleEnd, d
 }
 
 async function rebalanceOpenCycleForCard(userId, cardId, card, client) {
-  const today = _localDate(new Date());
+  const today = todayIso();
   const expectedCurrent = getCcCyclePeriod(card.bill_gen_day || 1);
   const expectedCurrentStart = normalizeCcDateValue(expectedCurrent.cycleStart, 'Cycle start');
   const expectedCurrentEnd = normalizeCcDateValue(expectedCurrent.cycleEnd, 'Cycle end');
@@ -687,7 +688,7 @@ async function reconcileCycleTransactions(userId, cycle, card, client = null) {
 
 async function getOrCreateCurrentCycle(cardId, userId, client = null) {
   const run = client || { query };
-  const today = _localDate(new Date());
+  const today = todayIso();
   let cycleR = await run.query(
     `SELECT *
      FROM cc_cycles
@@ -720,7 +721,7 @@ async function getCurrentCycleSnapshot(cardId, userId, card, client = null) {
   );
   if (exactR.rows[0]) return exactR.rows[0];
 
-  const today = _localDate(new Date());
+  const today = todayIso();
   const fallbackR = await run.query(
     `SELECT *
      FROM cc_cycles
@@ -763,7 +764,7 @@ async function updateCycleTotals(cycleId, client = null) {
 
 async function autoClosePastCcCycles(userId, cardId = null, client = null) {
   const run = client || { query };
-  const today = _localDate(new Date());
+  const today = todayIso();
   const params = cardId ? [userId, today, cardId] : [userId, today];
   const result = await run.query(
     `SELECT id, net_payable, paid_amount, paid_date
@@ -1324,7 +1325,7 @@ async function updateCcCycle(userId, cycleId, data) {
     if (nextStatus === 'paid') {
       fields.push(`status = $${fields.length + 1}`); params.push('paid');
       fields.push(`paid_amount = $${fields.length + 1}`); params.push(nextNet);
-      fields.push(`paid_date = $${fields.length + 1}`); params.push(data.paid_date || cycle.paid_date || _localDate(new Date()));
+      fields.push(`paid_date = $${fields.length + 1}`); params.push(data.paid_date || cycle.paid_date || todayIso());
       fields.push(`closed_at = NOW()`);
     } else if (nextStatus === 'billed') {
       fields.push(`status = $${fields.length + 1}`); params.push('billed');

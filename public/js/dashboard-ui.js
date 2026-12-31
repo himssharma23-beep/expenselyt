@@ -92,7 +92,7 @@
   // Everything the page shows, from the API response and the date the server sent.
   function buildModel(data, opts) {
     opts = opts || {};
-    const today = String(data?.today || opts.today || new Date().toISOString().slice(0, 10));
+    const today = String(data?.today || opts.today || (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date()));
     const ty = Number(today.slice(0, 4)), tm = Number(today.slice(5, 7)) - 1, td = Number(today.slice(8, 10));
     const year = Number(data?.selectedYear || opts.year || ty);
     const mo = months(data);
@@ -454,7 +454,7 @@
 
   function openQuickAdd() {
     S.f = { type: 0 };
-    const today = (S.m && S.m.today) || new Date().toISOString().slice(0, 10);
+    const today = (S.m && S.m.today) || (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date());
     const submit = async (box) => {
       const amount = num(box.querySelector('#dshAmt').value), item = box.querySelector('#dshItem').value.trim(), date = box.querySelector('#dshDate').value || today;
       if (!(amount > 0)) return errMsg('Enter an amount');

@@ -58,8 +58,8 @@
   function parsePortalDate(value) {
     const raw = String(value || '').trim();
     if (!raw) return new Date(NaN);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-      const [year, month, day] = raw.split('-').map(Number);
+    if (/^\d{4}-\d{2}-\d{2}(?:$|[T\s])/.test(raw)) {
+      const [year, month, day] = raw.slice(0, 10).split('-').map(Number);
       return new Date(year, month - 1, day);
     }
     return new Date(raw);
@@ -358,7 +358,7 @@
         ? String(requestedAmount)
         : (Number(contributionItem?.amount || 0) > 0 ? String(contributionItem.amount) : '');
     }
-    if (!state.requestPaidOn) state.requestPaidOn = new Date().toISOString().slice(0, 10);
+    if (!state.requestPaidOn) state.requestPaidOn = (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date());
   }
 
   function setElectionSelection(electionId, candidateId) {

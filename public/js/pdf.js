@@ -175,7 +175,7 @@ const _P = (() => {
     const localeCode = (window.__currencyPrefs && window.__currencyPrefs.localeCode) || 'en-IN';
     const raw = String(d).trim();
     let dtValue;
-    const onlyDate = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const onlyDate = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/); // calendar date, even with a time
     if (onlyDate) dtValue = new Date(Number(onlyDate[1]), Number(onlyDate[2]) - 1, Number(onlyDate[3]));
     else dtValue = new Date(raw);
     if (Number.isNaN(dtValue.getTime())) return raw;
@@ -203,7 +203,7 @@ const _P = (() => {
     const localeCode = (window.__currencyPrefs && window.__currencyPrefs.localeCode) || 'en-IN';
     const raw = String(d).trim();
     let dtValue;
-    const onlyDate = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const onlyDate = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/); // calendar date, even with a time
     if (onlyDate) dtValue = new Date(Number(onlyDate[1]), Number(onlyDate[2]) - 1, Number(onlyDate[3]));
     else dtValue = new Date(raw);
     if (Number.isNaN(dtValue.getTime())) return cleanText(raw);
