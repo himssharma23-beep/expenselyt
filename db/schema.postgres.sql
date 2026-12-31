@@ -1436,3 +1436,10 @@ ALTER TABLE society_functions ADD COLUMN IF NOT EXISTS bank_accounts TEXT[] NOT 
 ALTER TABLE society_function_expenses ADD COLUMN IF NOT EXISTS bank_name TEXT;
 ALTER TABLE society_function_contributors ADD COLUMN IF NOT EXISTS bank_name TEXT;
 CREATE INDEX IF NOT EXISTS idx_society_function_contributors_function_id ON society_function_contributors(function_id, contributed_on DESC);
+
+-- Colour theme each user picked in Profile › Appearance (Forest when no row).
+CREATE TABLE IF NOT EXISTS user_ui_prefs (
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  theme TEXT NOT NULL DEFAULT 'forest',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -79,6 +79,10 @@ const filesToCheck = [
   'public/js/app.js',
   'public/js/credit-cards.js',
   'public/js/pdf.js',
+  'public/js/theme-colors.js',
+  'public/js/theme-runtime.js',
+  'db/user-theme.js',
+  'scripts/build-themes.js',
 ];
 
 const dirsToEnsure = [
@@ -104,6 +108,10 @@ console.log('Building Expense Lite AI...');
 
 dirsToEnsure.forEach(ensureDir);
 filesToCheck.forEach(checkFile);
+
+// Theme stylesheets are generated from the app CSS: rebuild them so they never fall behind.
+const themes = spawnSync(process.execPath, [path.join(root, 'scripts', 'build-themes.js')], { stdio: 'inherit' });
+if (themes.status !== 0) process.exit(themes.status || 1);
 
 console.log('Build complete.');
 console.log('This project does not bundle frontend assets; the build step validates server/app files and prepares runtime folders.');

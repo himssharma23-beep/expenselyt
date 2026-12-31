@@ -143,3 +143,20 @@
   .prf-foot-a .prf-btn{flex:1}
   .prf-stat{flex-basis:100%}
 }
+
+/* Theme picker (Preferences). The swatches keep their real colours in every theme. */
+.prf-themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.prf-theme{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--prf-bd);border-radius:12px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:inherit;min-height:44px}
+.prf-theme:hover{border-color:#B9CBC1}
+.prf-theme.on{border:2px solid #145A3C;padding:7px}
+.prf-theme:disabled{opacity:.6;cursor:wait}
+.prf-theme:focus-visible{outline:2px solid #145A3C;outline-offset:2px}
+.prf-theme-sw{position:relative;display:block;height:46px;border-radius:8px;overflow:hidden;border:1px solid rgba(0,0,0,.08)}
+.prf-theme-sw i{position:absolute;left:0;top:0;bottom:0;width:30%}
+.prf-theme-sw b{position:absolute;left:38%;top:12px;width:34%;height:12px;border-radius:999px}
+.prf-theme-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.prf-theme-t b{font-size:13px;display:flex;align-items:center;gap:6px}
+.prf-theme-t em{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:999px;background:#1A1D24;color:#fff}
+.prf-theme-t small{font-size:11px;line-height:1.35;color:var(--prf-t3)}
+.prf-theme-note{padding:0}
+@media (max-width:600px){.prf-themes{grid-template-columns:repeat(2,minmax(0,1fr))}}

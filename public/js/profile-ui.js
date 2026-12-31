@@ -231,8 +231,45 @@
     return `<section class="prf-pane" data-pane="dev" hidden><div id="pfSessionSummary" class="prf-muted">Loading active devices…</div><div id="pfSessionsList"></div></section>`;
   }
 
+  // Six colour themes (theme-colors.js). The tiles keep their real colours (data-theme-keep), whatever
+  // theme is showing. Picking one saves it on the account at once, so the phone app follows.
+  function themeTiles() {
+    const app = root.AppTheme;
+    const list = (app && app.themes) || (root.ThemeColors && root.ThemeColors.THEMES) || [];
+    if (!list.length) return '';
+    const cur = (app && app.current) || 'forest';
+    const tile = (t) => {
+      const on = t.id === cur;
+      return `<button type="button" class="prf-theme${on ? ' on' : ''}" role="radio" aria-checked="${on ? 'true' : 'false'}" data-theme-id="${e(t.id)}">`
+        + `<span class="prf-theme-sw" aria-hidden="true" style="background:${e(t.swatch[2])}"><i style="background:${e(t.swatch[0])}"></i><b style="background:${e(t.swatch[1])}"></b></span>`
+        + `<span class="prf-theme-t"><b>${e(t.name)}${t.mode === 'dark' ? ' <em>DARK</em>' : ''}</b><small>${e(t.blurb)}</small></span>`
+        + '</button>';
+    };
+    return '<span class="prf-sec">THEME</span>'
+      + `<div class="prf-themes" id="prfThemes" role="radiogroup" aria-label="Theme" data-theme-keep>${list.map(tile).join('')}</div>`
+      + '<small class="prf-muted prf-theme-note">Applies to this website and the phone app on this account.</small>';
+  }
+
+  async function pickTheme(id) {
+    const app = root.AppTheme;
+    if (!app || id === app.current) return;
+    const tiles = document.querySelectorAll('#prfThemes [data-theme-id]');
+    tiles.forEach((b) => { b.disabled = true; });
+    try {
+      await app.choose(id);
+      tiles.forEach((b) => { const on = b.dataset.themeId === id; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+      if (typeof toast === 'function') toast('Theme changed', 'success');
+    } catch (err) {
+      if (typeof toast === 'function') toast(err.message || 'Could not change the theme', 'error');
+    } finally {
+      tiles.forEach((b) => { b.disabled = false; });
+    }
+  }
+
   function prefsPane(income) {
     return `<section class="prf-pane" data-pane="pref" hidden>
+      ${themeTiles()}
+      <span class="prf-sec">EXPENSES</span>
       <div class="prf-row prf-pref${income ? ' is-on' : ''}" id="prfIncomeRow">
         <span class="prf-rt"><b>Show income history in Expenses</b><small>Bank top-ups appear in the Expenses list. They don’t change expense totals.</small></span>
         ${sw('pfShowExpenseIncomeHistory', income, 'Show income history in Expenses')}
@@ -457,6 +494,7 @@
   function bind() {
     const modal = $('modalContent').querySelector('.modal-inner') || $('modalContent');
     modal.querySelectorAll('#prfTabs [data-ptab]').forEach((b) => { b.onclick = () => setTab(b.dataset.ptab); });
+    modal.querySelectorAll('#prfThemes [data-theme-id]').forEach((b) => { b.onclick = () => pickTheme(b.dataset.themeId); });
     modal.addEventListener('input', () => { st.err = ''; refreshChrome(); });
     modal.addEventListener('change', () => { st.err = ''; refreshChrome(); });
     const photo = $('pfPhoto');
@@ -539,6 +577,6 @@
     logoutSingleDevice, logoutOtherDevices, prfLogoutInactive,
   });
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { initials, pwStrength, phoneOk, daysSince, fmtStamp, relTime, isStale, groupSessions, validate };
+    module.exports = { initials, pwStrength, phoneOk, daysSince, fmtStamp, relTime, isStale, groupSessions, validate, themeTiles };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

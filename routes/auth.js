@@ -4,6 +4,7 @@
 const express = require('express');
 const router = express.Router();
 const pgDb = require('../db/postgres-auth');
+const userTheme = require('../db/user-theme');
 const pgCoreDb = require('../db/postgres-core');
 const { assertPostgresConfigured } = require('../db/provider');
 const { guestOnly, requireAuth } = require('../middleware/auth');
@@ -756,10 +757,21 @@ router.get('/api/auth/me', requireAuth, async (req, res) => {
   if (!req.session.userId) return res.status(401).json({ error: 'Not logged in' });
   const user = await pgDb.findUserById(req.session.userId);
   if (!user) return res.status(401).json({ error: 'User not found' });
+  const uiTheme = await userTheme.getUserTheme(req.session.userId).catch(() => 'forest');
   res.json({
     ...user,
+    ui_theme: uiTheme,
     impersonation: buildImpersonationState(req.session),
   });
+});
+
+router.put('/api/auth/theme', requireAuth, async (req, res) => {
+  try {
+    const theme = await userTheme.setUserTheme(req.session.userId, req.body?.theme);
+    res.json({ success: true, theme });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Could not save the theme.' });
+  }
 });
 
 router.post('/api/auth/impersonation/stop', requireAuth, async (req, res) => {

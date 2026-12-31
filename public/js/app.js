@@ -1445,6 +1445,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (typeof setCurrencyPrefs === 'function') setCurrencyPrefs(user);
       renderUserBox();
       renderImpersonationBanner();
+      if (window.AppTheme) window.AppTheme.syncFromUser(user);
     }
     if (access && !access.error) {
       _userRole = access.role || 'user';
