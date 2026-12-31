@@ -1230,7 +1230,7 @@ function downloadTenantInvoicePdf(invoiceId) {
   }, `Tenant_Invoice_${invoice.tenant_name_snapshot || 'Tenant'}_${tenantMonthLabel(invoice.invoice_month)}`, `tenant-invoice-${invoice.tenant_name_snapshot || 'tenant'}-${invoice.invoice_month || 'invoice'}`);
 }
 
-function downloadTenantReportPdf(buildingId = _selectedTenantBuildingId) {
+function downloadTenantReportPdf(buildingId = data.building?.id ?? null) {
   const building = tenantFindBuilding(buildingId);
   if (!building) { toast('Building not found.', 'error'); return; }
   const snapshot = getTenantReportSnapshot(building);
@@ -1286,7 +1286,7 @@ function downloadTenantReportPdf(buildingId = _selectedTenantBuildingId) {
   }, `Tenant_Report_${building.name || 'Building'}`, `tenant-report-${building.name || 'building'}`);
 }
 
-function downloadTenantMonthInvoicesPdf(buildingId = _selectedTenantBuildingId, monthKey = tenantCurrentMonthKey()) {
+function downloadTenantMonthInvoicesPdf(buildingId = data.building?.id ?? null, monthKey = data.monthKey || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`) {
   const building = tenantFindBuilding(buildingId);
   if (!building) { toast('Building not found.', 'error'); return; }
   const monthInvoices = getTenantMonthInvoices(building, monthKey);

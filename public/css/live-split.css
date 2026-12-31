@@ -352,3 +352,184 @@
 .ls-pop .split-editor{gap:10px}
 @media(max-width:600px){.ls-pop .se-fields:has(.se-amount)>.se-details{grid-column:1/-1}}
 .tab-content.ls-page{max-width:1200px;padding:16px}
+/* ===== Popup bodies (Add split, Settle, ledger, trip) — modern compact ===== */
+.ls-pop .ls-lbl{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#4a5a51;margin-bottom:6px}
+.ls-pop .ls-lbl b{font-weight:600;color:#4a5a51}
+.ls-pop .ls-hint{display:block;font-size:11px;color:#6b7a71;margin:2px 0 0}
+.ls-pop .ls-grow{flex:1}
+.ls-vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ls-pop .ls-amt{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;height:56px;border:1px solid #d5ded9;border-radius:14px;background:white}
+.ls-pop .ls-amt:focus-within{border-color:var(--pine);box-shadow:0 0 0 3px #1b5e3f12}
+.ls-pop .ls-amt .ls-cur{font:700 20px "JetBrains Mono",var(--mono),monospace;color:#6b7a71}
+.ls-pop .ls-amt input{flex:1;min-width:0;border:0!important;outline:0;background:none;box-shadow:none!important;font:700 24px "JetBrains Mono",var(--mono),monospace!important;color:var(--pine);padding:0!important;min-height:0!important}
+.ls-pop .ls-amt .ls-icon{width:34px;height:34px;border-radius:10px;border:1px solid var(--edge);background:white;color:#4a5a51;display:grid;place-items:center;cursor:pointer;flex:none}
+.ls-pop .ls-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ls-pop .ls-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.ls-pop :is(.ls-three,.ls-two) .fl{display:flex;flex-direction:column;gap:5px;margin:0}
+.ls-pop .ls-seg{display:flex;background:#eef2f0;border-radius:10px;padding:3px;gap:3px}
+.ls-pop .ls-seg button{flex:1;border:0;background:none;border-radius:8px;min-height:34px;font:600 12px Poppins,"Segoe UI",sans-serif;color:#33443a;cursor:pointer;white-space:nowrap;padding:0 10px}
+.ls-pop .ls-seg button.on{background:var(--pine);color:white}
+.ls-pop .ls-seg-sm{display:inline-flex}
+.ls-pop .ls-seg-sm button{flex:none;min-height:30px;font-size:11px}
+.ls-pop .ls-mini{border:1px solid #d5ded9;background:white;border-radius:999px;min-height:30px;padding:0 11px;font:600 11px Poppins,"Segoe UI",sans-serif;color:#33443a;cursor:pointer;white-space:nowrap}
+.ls-pop .ls-mini.on,.ls-pop .ls-mini[aria-pressed=true]{background:var(--pine);border-color:var(--pine);color:white}
+.ls-pop .ls-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ls-pop .ls-chip-av{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;color:white;font:700 9px Poppins,sans-serif;flex:none}
+/* Add split */
+.ls-pop .split-editor.ls-add{display:grid;gap:10px;padding:0}
+.ls-pop .ls-tripnote{font-size:12px;color:#33443a;padding:8px 12px;border-radius:10px;background:#e6f0ea}
+.ls-pop .ls-between{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ls-pop .ls-between .ls-lbl{flex:1;margin:0;min-width:140px}
+.ls-pop .ls-between .ls-mini{color:var(--pine);border-color:#cfe0d6}
+.ls-pop .ls-between .ls-mini.on{color:white}
+.ls-pop .ls-between .fi{width:170px;min-height:32px!important;padding:5px 10px!important;font-size:12px}
+.ls-pop .ls-people{display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow:auto}
+.ls-pop .ls-person{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:3px 12px 3px 4px;border-radius:999px;border:1px solid #d5ded9;background:white;font:600 12px Poppins,"Segoe UI",sans-serif;color:#17231c;cursor:pointer}
+.ls-pop .ls-person.on{background:var(--pine);border-color:var(--pine);color:white}
+.ls-pop .ls-person.on .ls-chip-av{background:white!important;color:var(--pine)}
+.ls-pop .ls-invite-results:empty{display:none}
+.ls-pop .ls-invite-results{padding:4px 12px;border:1px solid var(--edge);border-radius:12px;background:white}
+.ls-pop .ls-add .se-modes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:0}
+.ls-pop .ls-shares{border:1px solid var(--edge);border-radius:12px;background:white;overflow:hidden}
+.ls-pop .ls-share-row{display:flex;align-items:center;gap:9px;padding:8px 12px;border-bottom:1px solid #eef2f0}
+.ls-pop .ls-share-name{flex:1;min-width:0;font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-pop .ls-share-row .fi{width:96px;min-height:32px!important;padding:4px 8px!important;text-align:right}
+.ls-pop .ls-share-row strong{min-width:84px;text-align:right;font:700 12px "JetBrains Mono",var(--mono),monospace}
+.ls-pop .ls-shares .se-balance{border-radius:0!important;padding:7px 12px!important;background:#f5f8f6!important;color:#4a5a51!important;font-size:11px;font-weight:600;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.ls-pop .ls-shares .se-balance .se-track{flex-basis:100%;height:3px;border-radius:3px;background:#e1e8e4;overflow:hidden}
+.ls-pop .ls-shares .se-balance #seProgressFill{height:3px}
+.ls-pop .ls-shares #lsSplitProgress:empty{display:none}
+.ls-pop .ls-mine{display:grid;gap:9px;padding:11px 12px;border:1px solid var(--edge);border-radius:12px;background:white}
+.ls-pop .ls-mine>.fc{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;margin:0}
+.ls-pop .ls-mine>.fc input{width:17px;height:17px;accent-color:var(--pine)}
+.ls-pop .ls-mine b{font-family:"JetBrains Mono",var(--mono),monospace}
+.ls-pop .ls-paidfrom{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ls-pop .ls-paidfrom .ls-lbl{margin:0;text-transform:none;letter-spacing:0;font-size:12px;font-weight:500}
+.ls-pop .ls-add .se-footer{position:sticky;bottom:-12px;z-index:3;display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:2px -16px -12px;padding:10px 16px;background:white;border-top:1px solid var(--edge)}
+.ls-pop .ls-add .se-footer #seReady{display:none}
+.ls-pop .ls-add .se-footer .btn{min-height:38px;padding:0 16px;border-radius:10px}
+/* Settle */
+.ls-pop .ls-settle{display:grid;gap:10px}
+.ls-pop .live-split-settle-shell>.ls-owed{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:12px;background:#e6f0ea;color:#17231c}
+.ls-pop .live-split-settle-shell>.ls-owed.owe{background:#fdecea}
+.ls-pop .ls-owed .ls-chip-av{width:34px;height:34px;font-size:12px}
+.ls-pop .ls-owed small{display:block;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#4a5a51}
+.ls-pop .ls-owed span{font-size:13px;color:#4a5a51}
+.ls-pop .ls-owed b{font:700 15px "JetBrains Mono",var(--mono),monospace;color:var(--pine)}
+.ls-pop .ls-owed.owe b{color:#b42318}
+.ls-pop .ls-settle #lsSettleValue{color:var(--pine)}
+.ls-pop .ls-settle .ls-quick{display:flex;gap:6px}
+.ls-pop .ls-settle .ls-quick button{border:1px solid #cfe0d6;background:white;border-radius:999px;min-height:28px;padding:0 11px;font:600 11px Poppins,sans-serif;color:var(--pine);cursor:pointer}
+.ls-pop .ls-settle .ls-after{padding:9px 12px;border-radius:10px;font-size:12px}
+.ls-pop .ls-settle .live-split-settle-actions{position:sticky;bottom:-12px;margin:0 -16px -12px;padding:10px 16px;background:white;justify-content:flex-end}
+.ls-pop .ls-settle .live-split-settle-actions .btn{flex:none}
+/* Ledger */
+.ls-pop .ls-ledger{display:grid;gap:10px}
+.ls-pop .ls-led-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:14px;background:#e6f0ea}
+.ls-pop .ls-led-head.owe{background:#fdecea}
+.ls-pop .ls-led-head.even{background:#eef2f0}
+.ls-pop .ls-led-amt{flex:1;min-width:150px}
+.ls-pop .ls-led-amt small{display:block;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#4a5a51}
+.ls-pop .ls-led-amt b{font:700 22px "JetBrains Mono",var(--mono),monospace;color:var(--pine)}
+.ls-pop .ls-led-head.owe .ls-led-amt b{color:#b42318}
+.ls-pop .ls-ledger-actions{display:flex;gap:7px;flex-wrap:wrap}
+.ls-pop .ls-ledger-actions .btn{min-height:36px;padding:0 14px;border-radius:10px;font-size:12px}
+.ls-pop .ls-ledger-actions .ls-wa-btn{color:#1da851;border-color:#bdebcd}
+.ls-pop .ls-led-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ls-pop .ls-led-filters .fi{width:140px;min-height:30px!important;padding:3px 8px!important;font-size:12px}
+.ls-pop .ls-ledger details.ls-led-month{padding:0;border:1px solid var(--edge);border-radius:12px;background:white;overflow:hidden;margin:0}
+.ls-pop .ls-led-month>summary{display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;list-style:none;background:#f5f8f6;font-size:13px}
+.ls-pop .ls-led-month>summary::-webkit-details-marker{display:none}
+.ls-pop .ls-led-month>summary:before{content:"▸";font-size:10px;color:#6b7a71;transition:transform .15s}
+.ls-pop .ls-led-month[open]>summary:before{transform:rotate(90deg)}
+.ls-pop .ls-led-mname{flex:1;font-weight:700}
+.ls-pop .ls-led-count{font-size:11px;color:#2f55b5}
+.ls-pop .ls-led-month>summary b{font:700 13px "JetBrains Mono",var(--mono),monospace}
+.ls-pop .ls-led-month [data-month-content],.ls-pop .ls-led-month [data-activity-content]{padding:4px 12px 8px;max-height:none}
+.ls-pop .ls-pop-foot{justify-content:flex-end;margin:0 -16px -12px;padding:10px 16px;background:white}
+.ls-pop .ls-pop-foot .btn{flex:none}
+/* ledger + trip rows: always the compact card list */
+.ls-pop .ls-desktop-event-wrap{display:none!important}
+.ls-pop .ls-mobile-event-list{display:block!important}
+.ls-pop .ls-mobile-event-card{display:grid;grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"date title amt" "date sub amt" "date foot foot";column-gap:10px;padding:10px 0;border-bottom:1px solid #eef2f0;border-radius:0;box-shadow:none;background:none;margin:0;cursor:pointer}
+.ls-pop .ls-mobile-event-card:last-child{border-bottom:0}
+.ls-pop .ls-mobile-event-head{display:contents}
+.ls-pop .ls-mobile-event-title{grid-area:title;font-weight:600;font-size:13px;min-width:0;overflow-wrap:anywhere}
+.ls-pop .ls-mobile-event-amount{grid-area:amt;font:700 13px "JetBrains Mono",var(--mono),monospace;text-align:right;white-space:nowrap}
+.ls-pop .ls-mobile-event-sub{grid-area:sub;font-size:11px;color:#6b7a71}
+.ls-pop .ls-mobile-event-foot{display:contents}
+.ls-pop .ls-mobile-event-date{grid-area:date;grid-row:1/3;font:600 11px "JetBrains Mono",var(--mono),monospace;color:#6b7a71;padding-top:2px}
+.ls-pop .ls-mobile-event-actions{grid-area:foot;display:flex;justify-content:flex-end;margin-top:4px}
+.ls-pop .live-split-row-actions{display:flex;gap:6px}
+.ls-pop .live-split-icon-btn{width:30px;height:30px;border-radius:9px;border:1px solid var(--edge);background:white;display:inline-grid;place-items:center;cursor:pointer;color:#33443a;padding:0}
+.ls-pop .live-split-icon-btn svg{width:15px;height:15px;fill:currentColor}
+.ls-pop .live-split-icon-btn.danger{color:#b42318;border-color:#f3c7c1}
+.ls-pop .live-split-icon-btn.success{color:var(--pine);border-color:#cfe0d6;background:#f1f8f3}
+/* Trip details */
+.ls-pop .ls-trip-detail-shell{display:grid;gap:10px}
+.ls-pop .ls-trip-hero{padding:12px;border-radius:14px;background:linear-gradient(135deg,#1b5e3f,#2a7a55);color:white;display:grid;gap:10px}
+.ls-pop .ls-trip-hero-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ls-pop .ls-trip-hero-meta{flex:1;min-width:180px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:#d8eadf}
+.ls-pop .ls-trip-hero-meta b{font:700 13px "JetBrains Mono",var(--mono),monospace;color:white}
+.ls-pop .ls-trip-status{align-self:flex-start;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:#c9f2d7;color:#1b5e3f}
+.ls-pop .ls-trip-status.done{background:#dfe7e2;color:#33443a}
+.ls-pop .ls-trip-top-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ls-pop .ls-ticon{width:34px;height:34px;border-radius:50%;border:1px solid #ffffff40;background:#ffffff1f;color:white;display:inline-grid;place-items:center;cursor:pointer;padding:0}
+.ls-pop .ls-ticon:hover{background:#ffffff33}
+.ls-pop .ls-ticon.on{background:white;color:var(--pine)}
+.ls-pop .ls-ticon.gold{background:#f2c94c;border-color:#f2c94c;color:#3d2c00}
+.ls-pop .ls-tbtn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:999px;border:1px solid #ffffff40;background:#ffffff1f;color:white;font:600 12px Poppins,sans-serif;cursor:pointer}
+.ls-pop .ls-trip-members{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px}
+.ls-pop .ls-trip-member{padding:8px 10px;border-radius:10px;background:#ffffff1a;border:1px solid #ffffff26}
+.ls-pop .ls-trip-member>div{display:flex;align-items:center;gap:6px}
+.ls-pop .ls-trip-member b{flex:1;min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-pop .ls-trip-member span{font:700 10px "JetBrains Mono",var(--mono),monospace;padding:1px 6px;border-radius:999px;background:#ffffff26}
+.ls-pop .ls-trip-member span.get{background:#c9f2d7;color:#1b5e3f}
+.ls-pop .ls-trip-member span.owe{background:#fdd9d4;color:#b42318}
+.ls-pop .ls-trip-member small{display:block;font-size:10px;color:#d8eadf;margin-top:2px}
+.ls-pop .ls-trip-payments{padding:4px 12px;border:1px solid var(--edge);border-radius:12px;background:white}
+.ls-pop .ls-trip-payments h4{margin:6px 0;font-size:13px}
+.ls-pop .ls-pay-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eef2f0;font-size:12px}
+.ls-pop .ls-pay-row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ls-pop .ls-pay-row strong{font:700 12px "JetBrains Mono",var(--mono),monospace;color:var(--pine)}
+.ls-pop .ls-trip-month-card{border:1px solid var(--edge);border-radius:12px;background:white;overflow:hidden;margin:0 0 10px!important}
+.ls-pop .ls-trip-month-head{margin:0!important;padding:10px 14px;background:#f5f8f6}
+.ls-pop .ls-trip-month-card .ls-mobile-event-list{padding:0 12px}
+.ls-pop .se-amount:after{content:var(--ls-cur,"₹")}
+@media(max-width:600px){
+ .ls-pop .ls-three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .ls-pop .ls-three>.fl:first-child{grid-column:1/-1}
+ .ls-pop .ls-two{grid-template-columns:1fr}
+ .ls-pop .ls-between .fi{width:100%}
+ .ls-pop .ls-add .se-modes button{font-size:10px;padding:0 2px}
+ .ls-pop .ls-led-filters .fi{flex:1;width:auto}
+ .ls-pop .ls-trip-members{grid-template-columns:1fr 1fr}
+}
+.ls-pop :is(.split-editor.ls-add,.ls-settle,.ls-ledger,.ls-trip-detail-shell,.ls-mine,.ls-trip-hero){grid-template-columns:minmax(0,1fr)}
+.ls-pop .ls-amt input{width:0}
+.ls-pop .ls-mine>.ls-seg-sm{justify-self:start}
+.ls-pop .ls-settle .ls-chips .chip{flex:none}
+.ls-pop .ls-chip-av{color:white!important}
+.ls-pop .ls-mobile-event-list{border:0!important;padding:0!important;background:none!important;box-shadow:none!important;margin:0!important}
+.ls-pop .ls-mobile-event-card{grid-template-columns:52px minmax(0,1fr) auto auto;grid-template-areas:"date title foot amt" "date sub foot amt"}
+.ls-pop .ls-mobile-event-actions{margin:0;align-self:center}
+.ls-pop .ls-mobile-event-amount{align-self:center}
+.ls-pop .live-split-row-actions{box-shadow:none!important;background:none!important;padding:0!important;border:0!important;position:static!important}
+.ls-pop .ls-led-filters .fi{width:128px}
+@media(max-width:600px){.ls-pop .ls-mobile-event-card{grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"date title amt" "date sub sub" "date foot foot"}.ls-pop .ls-mobile-event-actions{justify-content:flex-start;margin-top:4px}}
+.ls-pop .ls-mobile-event-card{border:0!important;border-bottom:1px solid #eef2f0!important;box-shadow:none!important;background:none!important;border-radius:0!important;margin:0!important}
+.ls-pop .ls-mobile-event-card:last-child{border-bottom:0!important}
+.ls-pop .ls-trip-month-card .ls-mobile-event-card{padding:10px 14px!important}
+.ls-pop .ls-trip-month-card .ls-mobile-event-list{padding:0!important}
+.ls-pop .ls-tbtn{white-space:nowrap}
+/* shared popup polish: compact right-aligned footers, plain link buttons, full-width category tiles */
+.ls-pop .fa,.ls-pop .tw-footer,.pm-workbook-modal .fa{display:flex;justify-content:flex-end;flex-wrap:wrap}
+.ls-pop .fa>.btn,.ls-pop .fa>a.btn,.ls-pop .tw-footer>.btn{flex:0 0 auto!important;width:auto!important;min-width:0}
+.ls-pop a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.ls-pop .ls-cat-grid{max-width:420px}
+.ls-pop .ls-share-note{margin:0}
+#modalContent.pm-workbook-modal{width:min(700px,96vw)}
+.pm-workbook-modal .modal-head h3{display:flex;flex-direction:column;gap:1px;font-size:15px!important}
+.pm-workbook-modal .modal-head .ls-sub{font-size:11px;font-weight:400;color:#5b6b62}
+.pm-workbook-modal .modal-head .ls-mark{width:38px;height:38px;border-radius:11px}
+

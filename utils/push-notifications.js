@@ -168,7 +168,9 @@ async function sendViaFcm(messages) {
           body: item.message.body,
         },
         data: Object.fromEntries(
-          Object.entries(item.message.data || {}).map(([k, v]) => [k, String(v)])
+          Object.entries(item.message.data || {})
+            .filter(([, v]) => v !== undefined && v !== null)
+            .map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)])
         ),
       };
 

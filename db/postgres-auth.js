@@ -2413,6 +2413,7 @@ async function usePasswordReset(token, newHash) {
 }
 
 module.exports = {
+  ensureMobileAuthSessionsTable,
   createUser,
   findUserByUsername,
   findUserByEmail,

@@ -37,6 +37,7 @@ const puppeteer = require('puppeteer');
         if (opts.method === 'POST') { window.recordPost(url, opts.body || {}); return { success: true }; }
         if (url.endsWith('/friends')) return { friends };
         if (url.endsWith('/groups')) return { groups: friends.slice(0, 3).map((f, i) => ({ id: f.id, paid_by: i === 1 ? f.name : 'You', divide_date: '2026-12-22', total_amount: 2 * (i + 1) * 500, details: 'Lunch', split_mode: 'equal', splits: [{ friend_id: f.id, friend_name: f.name, share_amount: (i + 1) * 500 }] })) };
+        if (url.includes('/trips/1/ledger')) return { trip: { id: 1, name: 'Reliance', status: 'active', total_amount: 712.81, my_share_amount: 516.25, members: friends.slice(0, 2), is_owner: true, expense_count: 2, payment_obligations: [{ from_name: 'Test', to_name: 'Deepak Kataria', amount: 516.25 }], groups: [{ id: 91, trip_id: 1, divide_date: '2026-12-02', details: 'Surf Excel', paid_by: 'Deepak Kataria', total_amount: 139.25, split_mode: 'equal', splits: [{ friend_id: 1, friend_name: 'Deepak Kataria', share_amount: 0 }, { friend_id: null, friend_name: 'You', share_amount: 139.25 }] }, { id: 92, trip_id: 1, divide_date: '2026-12-02', details: 'Eggs', paid_by: 'Deepak Kataria', total_amount: 243, split_mode: 'equal', splits: [{ friend_id: null, friend_name: 'You', share_amount: 243 }] }] } };
         if (url.endsWith('/trips')) return { trips: [{ id: 1, name: 'Reliance', total_amount: 712.81, my_share_amount: 516.25, status: 'active', members: friends.slice(0, 2), is_owner: true, expense_count: 4 }, { id: 2, name: 'Gillz lodge', total_amount: 11333, my_share_amount: 2000, status: 'active', members: friends, is_owner: true, expense_count: 6, added_to_expense: true, added_to_expense_is_extra: true }] };
         if (url.includes('/expenses/categories')) return { categories: library.map((c) => c.name), library };
         return { success: true, accounts: [], groups: [], rates: [], categories: [], invites: [], cards: [] };
@@ -66,6 +67,15 @@ const puppeteer = require('puppeteer');
       assert.ok(await page.$eval('.ls-friends .ls-more div', (el) => el.textContent.includes('Voice split')));
       assert.match(await page.$eval('.ls-trips', (el) => el.textContent), /Added extra/);
       assert.equal(await page.$$eval('.ls-trips .ls-active', (els) => els.length), 2);
+
+      // Trip details: green summary card, member tiles, who pays whom, compact rows.
+      await page.evaluate(() => liveSplitOpenTripDetails(1));
+      await page.waitForSelector('#modalContent .ls-trip-hero', { visible: true });
+      await shot('tripdetail');
+      assert.ok(await page.$eval('#modalContent .modal-head', (el) => /Trip · Reliance/.test(el.textContent) && /Active/.test(el.textContent)));
+      assert.match(await page.$eval('#modalContent .ls-trip-payments', (el) => el.textContent), /Deepak Kataria/);
+      assert.ok(await noOverflow(), 'trip detail overflow ' + width);
+      await page.evaluate(() => closeModal());
 
       // New trip: name only, no start/end dates.
       await page.click('[onclick="liveSplitOpenTripCreate()"]');

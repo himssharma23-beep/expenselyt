@@ -1851,20 +1851,15 @@
     const presetNodes = document.querySelectorAll(`[data-live-split-pdf-preset-for="${refToken}"]`);
     presetNodes.forEach((node) => {
       const isActive = String(node?.getAttribute('data-preset') || '') === String(preset);
-      node.style.background = isActive ? 'var(--green-l2)' : '#fff';
-      node.style.borderColor = isActive ? 'var(--green)' : 'var(--border)';
-      node.style.color = isActive ? 'var(--green)' : 'var(--t2)';
+      node.classList.toggle('on', isActive);
+      node.setAttribute('aria-pressed', String(isActive));
     });
   }
 
   function liveSplitSetFriendPdfCustom(rowRef) {
     const refToken = String(rowRef ?? '');
     const presetNodes = document.querySelectorAll(`[data-live-split-pdf-preset-for="${refToken}"]`);
-    presetNodes.forEach((node) => {
-      node.style.background = '#fff';
-      node.style.borderColor = 'var(--border)';
-      node.style.color = 'var(--t2)';
-    });
+    presetNodes.forEach((node) => { node.classList.remove('on'); node.setAttribute('aria-pressed', 'false'); });
   }
 
   function buildSettlementParticipantsForOwnGroup(splits, total, payer, selfPayer) {
@@ -2460,7 +2455,7 @@
       <div class="split-editor">
         <p class="se-subtitle">Changes update everyone's balance once saved.</p>
         <div class="se-fields">
-          <label class="se-amount">Amount<input class="fi" type="number" step="0.01" value="${escHtml(String(form.total_amount))}" onchange="liveSplitEditExpenseField('total_amount', this.value)"></label>
+          <label class="se-amount" style="--ls-cur:'${escHtml(splitCurrencySymbol())}'">Amount<input class="fi" type="number" step="0.01" value="${escHtml(String(form.total_amount))}" onchange="liveSplitEditExpenseField('total_amount', this.value)"></label>
           <label>Date<input class="fi" type="date" value="${escHtml(form.divide_date)}" onchange="liveSplitEditExpenseField('divide_date', this.value)"></label>
           <label>Paid by<select class="fi" onchange="liveSplitEditExpenseField('paid_by', this.value)">${payerOptions}</select></label>
           <label class="se-details">Details<input class="fi" value="${escHtml(form.details)}" onchange="liveSplitEditExpenseField('details', this.value)"></label>
@@ -2907,49 +2902,48 @@
     friendDetailView = { row, rowFriendId, rowRefToken, grouped };
     window.__modalClassName = 'modal-wide live-split-detail-modal';
     window.__modalOverlayClassName = 'live-split-detail-overlay';
-    splitPopup(`Live Split - ${escHtml(row.name)}`, `
-      <div class="live-split-modal-shell ls-ledger" style="display:grid;gap:10px">
-        <div class="ls-ledger-actions">
-          ${rowFriendId>0 && Math.abs(computedRowAmount)>0.004?`<button class="btn btn-p" onclick="liveSplitOpenSettle(${rowFriendId})">Settle up</button>`:''}
-          <a class="btn btn-s" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(withAppLinks('Hi '+row.name+', our Live Split balance is '+(computedRowAmount>0?'you owe me '+fmtCur(computedRowAmount):computedRowAmount<0?'I owe you '+fmtCur(-computedRowAmount):'all settled')+'.'))}">WhatsApp</a>
-        </div>
-        <div class="live-split-modal-top" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-          <div style="font-size:13px;color:var(--t2)">Current balance: <b style="color:${computedRowAmount >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtCur(computedRowAmount)}</b></div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-              <button data-live-split-pdf-preset-for="${rowRefToken}" data-preset="this_month" class="btn btn-s" style="padding:7px 10px;border-radius:999px" onclick="liveSplitApplyFriendPdfPreset('${rowRefToken}', 'this_month')">This month</button>
-              <button data-live-split-pdf-preset-for="${rowRefToken}" data-preset="last_30_days" class="btn btn-s" style="padding:7px 10px;border-radius:999px" onclick="liveSplitApplyFriendPdfPreset('${rowRefToken}', 'last_30_days')">Last 30 days</button>
-              <button data-live-split-pdf-preset-for="${rowRefToken}" data-preset="all_time" class="btn btn-s" style="padding:7px 10px;border-radius:999px" onclick="liveSplitApplyFriendPdfPreset('${rowRefToken}', 'all_time')">All time</button>
-            </div>
-            <input id="liveSplitPdfFrom_${rowRefToken}" type="date" value="${escHtml(dateBounds.min)}" min="${escHtml(dateBounds.min)}" max="${escHtml(dateBounds.max)}" onchange="liveSplitSetFriendPdfCustom('${rowRefToken}')" style="padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:#fff;color:var(--t1);font:inherit" />
-            <input id="liveSplitPdfTo_${rowRefToken}" type="date" value="${escHtml(dateBounds.max)}" min="${escHtml(dateBounds.min)}" max="${escHtml(dateBounds.max)}" onchange="liveSplitSetFriendPdfCustom('${rowRefToken}')" style="padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:#fff;color:var(--t1);font:inherit" />
-            <button class="live-split-icon-btn soft" title="Download PDF" aria-label="Download PDF" onclick="liveSplitDownloadFriendPdf('${rowRefToken}', document.getElementById('liveSplitPdfFrom_${rowRefToken}')?.value || '', document.getElementById('liveSplitPdfTo_${rowRefToken}')?.value || '')">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 15h8M8 18h5"/></svg>
-            </button>
-            <button class="live-split-icon-btn" title="Add split" aria-label="Add split" onclick="${rowFriendId > 0 ? `liveSplitOpenCreateForFriend(${rowFriendId})` : 'liveSplitOpenCreate()'}">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11H13V5h-2v6H5v2h6v6h2v-6h6z"/></svg>
-            </button>
+    const first = String(row.name || 'Friend').trim().split(/\s+/)[0];
+    const ledgerTone = computedRowAmount > 0.004 ? 'get' : computedRowAmount < -0.004 ? 'owe' : 'even';
+    const presetButton = (key, label) => `<button type="button" class="ls-mini" aria-pressed="false" data-live-split-pdf-preset-for="${rowRefToken}" data-preset="${key}" onclick="liveSplitApplyFriendPdfPreset('${rowRefToken}', '${key}')">${label}</button>`;
+    splitPopup(escHtml(row.name), `
+      <div class="live-split-modal-shell ls-ledger">
+        <div class="ls-led-head ${ledgerTone}">
+          <div class="ls-led-amt"><small>${ledgerTone === 'get' ? escHtml(first) + ' owes you' : ledgerTone === 'owe' ? 'You owe ' + escHtml(first) : 'All settled'}</small><b>${fmtCur(Math.abs(computedRowAmount))}</b></div>
+          <div class="ls-ledger-actions">
+            ${rowFriendId>0 && Math.abs(computedRowAmount)>0.004?`<button class="btn btn-p" onclick="liveSplitOpenSettle(${rowFriendId})">Settle up</button>`:''}
+            <a class="btn btn-s ls-wa-btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(withAppLinks('Hi '+row.name+', our Live Split balance is '+(computedRowAmount>0?'you owe me '+fmtCur(computedRowAmount):computedRowAmount<0?'I owe you '+fmtCur(-computedRowAmount):'all settled')+'.'))}">WhatsApp</a>
+            <button class="btn btn-s" onclick="${rowFriendId > 0 ? `liveSplitOpenCreateForFriend(${rowFriendId})` : 'liveSplitOpenCreate()'}">+ Split</button>
           </div>
         </div>
-        <div>
+        <div class="ls-led-filters">
+          ${presetButton('this_month', 'This month')}${presetButton('last_30_days', 'Last 30 days')}${presetButton('all_time', 'All time')}
+          <span class="ls-grow"></span>
+          <input id="liveSplitPdfFrom_${rowRefToken}" class="fi" type="date" aria-label="PDF from" value="${escHtml(dateBounds.min)}" min="${escHtml(dateBounds.min)}" max="${escHtml(dateBounds.max)}" onchange="liveSplitSetFriendPdfCustom('${rowRefToken}')">
+          <input id="liveSplitPdfTo_${rowRefToken}" class="fi" type="date" aria-label="PDF to" value="${escHtml(dateBounds.max)}" min="${escHtml(dateBounds.min)}" max="${escHtml(dateBounds.max)}" onchange="liveSplitSetFriendPdfCustom('${rowRefToken}')">
+          <button type="button" class="ls-mini" title="Download PDF" aria-label="Download PDF" onclick="liveSplitDownloadFriendPdf('${rowRefToken}', document.getElementById('liveSplitPdfFrom_${rowRefToken}')?.value || '', document.getElementById('liveSplitPdfTo_${rowRefToken}')?.value || '')">⤓ PDF</button>
+        </div>
+        <div class="ls-led-months">
           ${events.length ? grouped.map(([month, monthData], index) => `
-            <details ${month === monthLabel(todayLocalIso()) ? 'open' : ''} style="margin-bottom:10px" ontoggle="liveSplitToggleFriendMonth(this, ${index})">
-              <summary style="cursor:pointer;padding:12px 0;font-weight:800">
-                ${escHtml(month)} <span data-toggle-label style="font-size:12px;color:var(--t3)">${month === monthLabel(todayLocalIso()) ? 'Collapse' : 'Expand'}</span>
-                <span style="float:right;color:${monthData.total >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtCur(monthData.total)}</span>
+            <details class="ls-led-month" ${month === monthLabel(todayLocalIso()) ? 'open' : ''} ontoggle="liveSplitToggleFriendMonth(this, ${index})">
+              <summary>
+                <span class="ls-led-mname">${escHtml(month)}</span><span class="ls-vh" data-toggle-label>${month === monthLabel(todayLocalIso()) ? 'Collapse' : 'Expand'}</span>
+                <span class="ls-led-count">${monthData.events.length} ${monthData.events.length === 1 ? 'entry' : 'entries'}</span>
+                <b style="color:${monthData.total >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtCur(monthData.total)}</b>
               </summary>
               <div data-month-content></div>
             </details>
           `).join('') : '<div class="empty-td">No split details yet.</div>'}
         </div>
+        <p class="ls-hint">+ means ${escHtml(first)} owes you more · − means you owe or they paid you back</p>
         ${rowFriendId > 0 ? `
-          <details style="margin-top:6px" ontoggle="liveSplitToggleFriendActivity(this)">
-            <summary style="cursor:pointer;font-weight:700;padding:12px 0">Friend Activity <span data-toggle-label>Expand</span></summary>
-            <div data-activity-content class="live-split-activity-list" style="max-height:240px;overflow:auto;padding-right:4px"></div>
+          <details class="ls-led-month" ontoggle="liveSplitToggleFriendActivity(this)">
+            <summary><span class="ls-led-mname">Friend activity</span><span class="ls-vh" data-toggle-label>Expand</span><span class="ls-led-count">Recent changes</span></summary>
+            <div data-activity-content class="live-split-activity-list"></div>
           </details>
         ` : ''}
+        <div class="fa ls-pop-foot"><button class="btn btn-g" onclick="closeModal()">Close</button></div>
       </div>
-    `);
+    `, { text: splitInitials(row.name), bg: '#2f55b5', sub: 'Live Split ledger · ' + events.length + (events.length === 1 ? ' entry' : ' entries') });
   }
 
   async function openTripDetails(tripId) {
@@ -3017,95 +3011,39 @@
     const statusTone = status === 'completed' ? 'var(--t3)' : 'var(--green)';
     window.__modalClassName = 'modal-wide live-split-detail-modal';
     window.__modalOverlayClassName = 'live-split-detail-overlay';
-    splitPopup(`Trip - ${escHtml(trip.name || 'Trip')}`, `
-      <div class="live-split-modal-shell ls-trip-detail-shell" style="display:grid;gap:10px">
-        <div class="live-split-modal-top ls-trip-detail-top" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-          <div class="ls-trip-top-meta" style="font-size:13px;color:var(--t2)">
-            <b style="color:${statusTone};text-transform:capitalize">${escHtml(status)}</b>
-            | ${fmtCur(trip.total_amount || 0)} | ${(trip.members || []).length} members | ${Number(trip.expense_count || 0)} expenses
+    const tripShare = Number(trip.my_share_amount || 0);
+    const tripAct = (label, icon, call, extra = '') => `<button type="button" class="ls-ticon ${extra}" title="${label}" aria-label="${label}" onclick="${call}">${splitIcon(icon)}</button>`;
+    splitPopup('Trip · ' + escHtml(trip.name || 'Trip'), `
+      <div class="live-split-modal-shell ls-trip-detail-shell">
+        <div class="ls-trip-hero">
+          <div class="ls-trip-hero-top">
+            <div class="ls-trip-hero-meta">
+              <span class="ls-trip-status ${status === 'completed' ? 'done' : ''}">${escHtml(status)}</span>
+              <span><b>${fmtCur(trip.total_amount || 0)}</b> · ${(trip.members || []).length} members · ${Number(trip.expense_count || 0)} expenses</span>
+            </div>
+            <div class="ls-trip-top-actions">
+              ${trip.added_to_expense
+                ? `<span class="ls-ticon on" title="Added to Expenses · ${trip.added_to_expense_is_extra ? 'Extra' : 'Fair'}" aria-label="Added to Expenses · ${trip.added_to_expense_is_extra ? 'Extra' : 'Fair'}">${splitIcon('check')}</span>`
+                : tripShare > 0 ? tripAct('Add My Share (' + fmtCur(tripShare) + ')', 'add', `liveSplitAddTripToExpense(${tid}, decodeURIComponent('${encodeURIComponent(String(trip.name || 'Trip').trim())}'), ${tripShare})`) : ''}
+              ${tripAct(showItemSplits ? 'Hide Each Split' : 'Show Each Split', 'list', `liveSplitToggleTripSplitView(${tid})`, showItemSplits ? 'on' : '')}
+              ${trip.is_owner ? tripAct('Bulk Edit Rows', 'edit', `liveSplitOpenTripBulkEdit(${tid})`) : ''}
+              ${tripAct('Trip PDF', 'download', `liveSplitDownloadTripPdf(${tid})`)}
+              ${tripAct('Voice split', 'mic', `liveSplitOpenVoiceFromTrip(${tid})`)}
+              <button type="button" class="ls-tbtn" onclick="liveSplitScanTrip(${tid})">${splitIcon('scan')} Scan bill</button>
+              ${tripAct('Add split', 'add', `liveSplitUseTrip(${tid})`, 'gold')}
+              ${trip.is_owner ? tripAct('Delete Trip', 'trash', `liveSplitDeleteTrip(${tid})`) : ''}
+            </div>
           </div>
-          <div class="ls-trip-top-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap">
-            ${trip.added_to_expense
-              ? `<span class="ls-trip-toolbar-pill" title="Added to expenses${trip.added_to_expense_is_extra ? ' \u00b7 Extra' : ' \u00b7 Fair'}" aria-label="Added to expenses${trip.added_to_expense_is_extra ? ' \u00b7 Extra' : ' \u00b7 Fair'}">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12l2 2 4-4"/><path d="M12 3l7 4v5c0 4.2-2.7 8-7 9-4.3-1-7-4.8-7-9V7l7-4z"/></svg>
-                </span>`
-              : `<button class="live-split-icon-btn soft" title="${Number(trip.my_share_amount || 0) > 0 ? `Add My Share (${fmtCur(trip.my_share_amount || 0)})` : 'Add My Share'}" aria-label="${Number(trip.my_share_amount || 0) > 0 ? `Add My Share (${fmtCur(trip.my_share_amount || 0)})` : 'Add My Share'}" ${Number(trip.my_share_amount || 0) > 0 ? `onclick="liveSplitAddTripToExpense(${tid}, decodeURIComponent('${encodeURIComponent(String(trip.name || 'Trip').trim())}'), ${Number(trip.my_share_amount || 0)})"` : 'disabled'}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 9v6M9 12h6"/></svg>
-                </button>`}
-            <button class="live-split-icon-btn soft" title="${showItemSplits ? 'Hide Each Split' : 'Show Each Split'}" aria-label="${showItemSplits ? 'Hide Each Split' : 'Show Each Split'}" onclick="liveSplitToggleTripSplitView(${tid})">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h7M4 12h16M13 17h7"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-            </button>
-            ${trip.is_owner ? `<button class="live-split-icon-btn soft" title="Bulk Edit Rows" aria-label="Bulk Edit Rows" onclick="liveSplitOpenTripBulkEdit(${tid})">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M4 12h7M4 17h12"/><path d="M16.5 5.5l2 2"/><path d="M14 8l5-5 2 2-5 5-3 1z"/></svg>
-            </button>` : ''}
-            <button class="live-split-icon-btn soft" title="Trip PDF" aria-label="Trip PDF" onclick="liveSplitDownloadTripPdf(${tid})">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 15h8M8 18h5"/></svg>
-            </button>
-            <button class="live-split-icon-btn soft" title="Voice split" aria-label="Voice split" onclick="liveSplitOpenVoiceFromTrip(${tid})">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
-            </button>
-            <button class="btn btn-s btn-sm" onclick="liveSplitScanTrip(${tid})">Scan Bill</button>
-            <button class="live-split-icon-btn" title="Add split" aria-label="Add split" onclick="liveSplitUseTrip(${tid})">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
-            </button>
-            ${trip.is_owner ? `<button class="live-split-icon-btn danger" title="Delete Trip" aria-label="Delete Trip" onclick="liveSplitDeleteTrip(${tid})">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
-            </button>` : ''}
-          </div>
+          ${memberSummary.length ? `<div class="ls-trip-members">${memberSummary.map((m) => {
+            const net = r2(m.paid - m.share);
+            const netLabel = net > 0.005 ? '+' + fmtCur(net) : net < -0.005 ? '−' + fmtCur(Math.abs(net)) : 'Settled';
+            return `<div class="ls-trip-member"><div><b>${escHtml(m.name)}</b><span class="${net > 0.005 ? 'get' : net < -0.005 ? 'owe' : ''}">${netLabel}</span></div><small>Paid ${m.paid > 0 ? fmtCur(m.paid) : '—'} · Share ${fmtCur(m.share)} · ${Number(m.items || 0)} item${Number(m.items || 0) === 1 ? '' : 's'}</small></div>`;
+          }).join('')}</div>` : ''}
         </div>
-        ${memberBalanceChips.length ? `
-          <div class="live-split-summary-chips ls-trip-balance-strip" style="display:flex;flex-wrap:wrap;gap:6px">
-            ${memberBalanceChips.map((item) => {
-              const amount = r2(item.amount);
-              const tone = amount > 0 ? 'var(--green)' : amount < 0 ? 'var(--red)' : 'var(--t3)';
-              const status = amount > 0 ? 'gets' : amount < 0 ? 'owes' : 'settled';
-              return `
-                <div style="padding:5px 10px;border:1px solid var(--border);border-radius:999px;background:#fff;font-size:12px;color:var(--t2)">
-                  <b style="color:var(--t1)">${escHtml(item.name || 'Friend')}</b> <span style="color:${tone}">${escHtml(status)} ${fmtCur(Math.abs(amount))}</span>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        ` : ''}
-        ${memberSummary.length ? `
-          <div class="live-split-member-grid ls-trip-member-grid" style="display:flex;flex-wrap:wrap;gap:8px">
-            ${memberSummary.map((m) => {
-              const net = r2(m.paid - m.share);
-              const netColor = net > 0.005 ? 'var(--green)' : net < -0.005 ? 'var(--red)' : 'var(--t3)';
-              const netBg = net > 0.005 ? '#edfbf3' : net < -0.005 ? '#fff1f1' : 'var(--bg2)';
-              const netLabel = net > 0.005 ? `+${fmtCur(net)}` : net < -0.005 ? `-${fmtCur(Math.abs(net))}` : 'Settled';
-              return `
-                <div class="live-split-member-card" style="border:1px solid var(--border);border-radius:12px;overflow:hidden;flex:1;min-width:120px;background:#fff">
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--bg2)">
-                    <span style="font-size:13px;font-weight:700;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1">${escHtml(m.name)}</span>
-                    <span style="font-size:12px;font-weight:700;color:${netColor};background:${netBg};padding:2px 8px;border-radius:20px;flex-shrink:0;white-space:nowrap">${netLabel}</span>
-                  </div>
-                  <div class="live-split-member-stats" style="display:flex;padding:8px 12px;gap:16px">
-                    <div>
-                      <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;margin-bottom:2px">Paid</div>
-                      <div style="font-size:13px;font-weight:600;color:${m.paid > 0 ? 'var(--green)' : 'var(--t3)'}">${m.paid > 0 ? fmtCur(m.paid) : '&mdash;'}</div>
-                    </div>
-                    <div>
-                      <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;margin-bottom:2px">Share</div>
-                      <div style="font-size:13px;font-weight:600;color:var(--t1)">${fmtCur(m.share)}</div>
-                    </div>
-                    <div>
-                      <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;margin-bottom:2px">Items</div>
-                      <div style="font-size:13px;font-weight:600;color:var(--t1)">${Number(m.items || 0)} item${Number(m.items || 0) === 1 ? '' : 's'}</div>
-                    </div>
-                  </div>
-                </div>`;
-            }).join('')}
-          </div>
-        ` : ''}
-        <section class="ls-trip-payments" aria-label="Who pays whom" style="background:var(--card,#fff);border:1px solid var(--border);border-radius:16px;padding:16px;margin-top:16px;color:var(--t1)">
-          <h3 style="font-size:15px;margin:0 0 6px">Who pays whom</h3>
-          <p style="font-size:12px;color:var(--t2);margin:0 0 12px">Remaining amounts after recorded repayments.</p>
+        <section class="ls-trip-payments" aria-label="Who pays whom">
+          <h4>Who pays whom</h4>
           ${Array.isArray(trip.payment_obligations) ? (trip.payment_obligations.length ? trip.payment_obligations.map(payment => `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border)">
-              <span style="min-width:0;overflow-wrap:anywhere"><b>${escHtml(payment.from_name)}</b> pays <b>${escHtml(payment.to_name)}</b></span>
-              <strong style="white-space:nowrap;color:var(--green)">${fmtCur(payment.amount)}</strong>
-            </div>`).join('') : '<div style="font-size:13px;color:var(--green)">All settled up. No payments remaining.</div>') : '<div style="font-size:13px;color:var(--t2)">Payment details are unavailable. Please refresh after updating the server.</div>'}
+            <div class="ls-pay-row"><span><b>${escHtml(payment.from_name)}</b> → <b>${escHtml(payment.to_name)}</b></span><strong>${fmtCur(payment.amount)}</strong></div>`).join('') : '<p class="ls-hint">All settled up. No payments remaining.</p>') : '<p class="ls-hint">Payment details are unavailable. Please refresh after updating the server.</p>'}
         </section>
         <div class="ls-trip-month-stack">
           ${events.length ? grouped.map(([month, monthData]) => `
@@ -3196,7 +3134,7 @@
           `).join('') : '<div class="empty-td">No trip split details yet.</div>'}
         </div>
       </div>
-    `);
+    `, { icon: 'trip', sub: (status.charAt(0).toUpperCase() + status.slice(1)) + ' · ' + (trip.members || []).length + ' members' });
   }
 
   async function openTripEventDetails(tripId, groupId) {
@@ -3272,6 +3210,7 @@
       people:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 3.5a4 4 0 0 1 0 7.5M22 21a6 6 0 0 0-4-5.6',
       check:'M5 12l5 5L20 7',
       reopen:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+      download:'M12 4v11M7 10l5 5 5-5M5 20h14',
     };
     return `<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d[type]}"/></svg>`;
   }
@@ -3376,18 +3315,24 @@
   window.liveSplitFindFriend = value=>{state.searchFriends=value;filterFriends();};
   window.liveSplitDirection = value=>{state.directionFilter=typeof value==='function'?value(state.directionFilter):value;renderMain();};
 
-  function splitPopup(title, html) {
+  function splitPopup(title, html, meta = null) {
     openModal(title, html);
     const modal=document.getElementById('modalContent');
     if(!modal) return;
     modal.classList.add('ls-pop');
+    if(meta){
+      const head=modal.querySelector('.modal-head h3');
+      head?.insertAdjacentHTML('beforebegin','<span class="ls-mark'+(meta.text?' ls-mark-text':'')+'"'+(meta.bg?' style="background:'+meta.bg+'"':'')+'>'+(meta.text?escHtml(meta.text):splitIcon(meta.icon||'list'))+'</span>');
+      if(head && meta.sub) head.insertAdjacentHTML('beforeend','<small class="ls-sub">'+escHtml(meta.sub)+'</small>');
+      return;
+    }
     const icon=/whatsapp/i.test(title)?'whatsapp':/^Nudge/.test(title)?'bell':/settle/i.test(title)?'wallet':/trip|bill/i.test(title)?'trip':/add|new/i.test(title)?'add':'list';
     const head=modal.querySelector('.modal-head h3');
     head?.insertAdjacentHTML('beforebegin','<span class="ls-mark">'+splitIcon(icon)+'</span>');
     const subs=[[/^settle/i,'Record a payment between you'],[/^add live split expense|^live split - add expense/i,'Who paid, who shares, and how'],[/select friends/i,'Pick who shares this expense'],
       [/^new trip/i,'Name, members and expenses'],[/^scan bill/i,'Scan a receipt or add items, then review each split'],[/^whatsapp/i,'Template message from the business number'],
-      [/^payment manager/i,'Group bills where one person collects and pays'],[/^trip members/i,'You are always on the trip'],[/^bulk edit/i,'Change many rows at once'],
-      [/^trip - /i,'Trip expenses and balances'],[/^live split - /i,'Live Split ledger'],[/^add (my|trip)/i,'Choose a category, then Fair or Extra'],[/^nudge/i,'In-app reminder'],
+      [/^payment manager/i,'Group bills where one person collects and pays'],[/^(trip )?members/i,'You are always on the trip'],[/^bulk edit/i,'Change many rows at once'],
+      [/^trip - /i,'Trip expenses and balances'],[/^live split - /i,'Live Split ledger'],[/^add (my|trip)/i,'Choose a category, then Fair or Extra'],[/^add split/i,'Who paid, who shares, and how'],[/^nudge/i,'In-app reminder'],
       [/^edit/i,'Changes update the balance'],[/^invite/i,'Invite a friend to the app']];
     const sub=(subs.find(([re])=>re.test(head?.textContent||''))||[])[1];
     if(head && sub && !head.parentElement.querySelector('.ls-sub')) head.insertAdjacentHTML('beforeend','<small class="ls-sub">'+escHtml(sub)+'</small>');
@@ -3493,6 +3438,8 @@
     const after=r2(current+(direction==='paid'?1:-1)*n(amount));
     target.textContent=after===0?'All settled':after>0?'Owes you '+fmtCur(after):'You owe '+fmtCur(-after);
     target.style.color=after<0?'#b42318':'#1b5e3f';
+    const save=document.getElementById('lsSettleSave');
+    if(save && !state.settleBusy) save.textContent='Settle '+(n(amount)>0?fmtCur(n(amount)):'');
   }
   window.liveSplitQuickAmount = amount=>{
     const field=document.getElementById('lsSettleValue');
@@ -3506,36 +3453,40 @@
     const friend = (state.friends || []).find((item) => Number(item.id) === Number(settle.friend_id));
     if (!friend) return;
     const outstanding = r2(settle.outstanding_amount);
+    const first = String(friend.name || 'friend').trim().split(/\s+/)[0];
+    const received = settle.direction === 'received';
+    const owesMe = settle.current >= 0;
     window.__modalClassName = 'live-split-settle-modal';
-    splitPopup(`Settle - ${escHtml(friend.name || 'Friend')}`, `
-      <div class="live-split-settle-shell" style="display:grid;gap:12px">
-        <div style="font-size:12px;color:var(--t2)">
-          Outstanding: <b style="color:${settle.current >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtCur(outstanding)}</b> (${settle.current >= 0 ? 'to receive' : 'to pay'})
-
+    splitPopup(`Settle · ${escHtml(friend.name || 'Friend')}`, `
+      <div class="live-split-settle-shell ls-settle">
+        <div class="ls-owed ${owesMe ? 'get' : 'owe'}">
+          ${splitChipAvatar(friend.name || 'Friend', 2)}
+          <div><small>Outstanding</small><span><b>${fmtCur(outstanding)}</b> (${owesMe ? 'to receive' : 'to pay'})</span></div>
         </div>
-        <label class="fl">Amount
-          <input class="fi" type="number" step="0.01" min="0.01" id="lsSettleValue" value="${escHtml(String(settle.amount || ''))}" oninput="liveSplitSettleField('amount', this.value)">
-        </label>
+        <div class="ls-amt">
+          <span class="ls-cur">${escHtml(splitCurrencySymbol())}</span>
+          <input type="number" inputmode="decimal" step="0.01" min="0.01" id="lsSettleValue" aria-label="Amount" value="${escHtml(String(settle.amount || ''))}" oninput="liveSplitSettleField('amount', this.value)">
+        </div>
         <div class="ls-quick">
           <button onclick="liveSplitQuickAmount(${outstanding})">Full · ${fmtCur(outstanding)}</button>
           <button onclick="liveSplitQuickAmount(${r2(outstanding/2)})">Half</button>
         </div>
-        <label class="fl">Date
-          <input class="fi" type="date" value="${escHtml(String(settle.settlement_date || todayLocalIso()))}" onchange="liveSplitSettleField('settlement_date', this.value)">
-        </label>
-        <div>
-          <div style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:8px">Settlement Type</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="chip ${settle.direction === 'received' ? 'active' : ''}" onclick="liveSplitSettleField('direction','received')">I Received</button>
-            <button class="chip ${settle.direction === 'paid' ? 'active' : ''}" onclick="liveSplitSettleField('direction','paid')">I Paid</button>
+        <div class="ls-two">
+          <div>
+            <span class="ls-lbl">Settlement</span>
+            <div class="ls-seg" role="group" aria-label="Settlement type">
+              <button type="button" class="${received ? 'on' : ''}" aria-pressed="${received}" onclick="liveSplitSettleField('direction','received')">I received</button>
+              <button type="button" class="${received ? '' : 'on'}" aria-pressed="${!received}" onclick="liveSplitSettleField('direction','paid')">I paid</button>
+            </div>
+            <small class="ls-hint">${received ? 'Use this when ' + escHtml(first) + ' paid you back.' : 'Use this when you paid ' + escHtml(first) + '.'}</small>
           </div>
-        </div>
-        <div style="font-size:12px;color:var(--t3)">
-          ${settle.direction === 'received' ? 'Use this when friend paid you back.' : 'Use this when you paid this friend.'}
+          <label class="fl">Date
+            <input class="fi" type="date" value="${escHtml(String(settle.settlement_date || todayLocalIso()))}" onchange="liveSplitSettleField('settlement_date', this.value)">
+          </label>
         </div>
         <div role="group" aria-labelledby="liveSplitSettleBankLabel">
-          <div id="liveSplitSettleBankLabel" style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:8px">${settle.direction === 'received' ? 'Add To Bank' : 'Deduct From Bank'}</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div id="liveSplitSettleBankLabel" class="ls-lbl">${received ? 'Add To Bank' : 'Deduct From Bank'}</div>
+          <div class="ls-chips">
             <button type="button" class="chip ${settle.bank_account_id == null ? 'active' : ''}" aria-pressed="${settle.bank_account_id == null}" onclick="liveSplitSettleField('bank_account_id', null)">None</button>
             ${(state.bankAccounts || []).map((bank) => {
               const id = Number(bank.id);
@@ -3544,11 +3495,11 @@
             }).join('')}
           </div>
         </div>
-        <label class="fl">Note<input class="fi" value="${escHtml(settle.note || '')}" placeholder="Optional note" oninput="liveSplitSettleField('note',this.value)"></label>
+        <label class="fl">Note (optional)<input class="fi" value="${escHtml(settle.note || '')}" placeholder="UPI ref, cash at home…" oninput="liveSplitSettleField('note',this.value)"></label>
         <div class="ls-after">Balance now <b>${fmtCur(settle.current)}</b> → After <b id="lsAfter" aria-live="polite"></b></div>
         <div class="fa live-split-settle-actions">
-          <button class="btn btn-p" ${state.settleBusy ? 'disabled' : ''} onclick="liveSplitSaveSettle()">${state.settleBusy ? liveSplitBusyLabel('Saving...') : 'Settle'}</button>
           <button class="btn btn-g" onclick="liveSplitCancelSettle()">Cancel</button>
+          <button class="btn btn-p" id="lsSettleSave" ${state.settleBusy ? 'disabled' : ''} onclick="liveSplitSaveSettle()">${state.settleBusy ? liveSplitBusyLabel('Saving...') : 'Settle ' + (n(settle.amount) > 0 ? fmtCur(n(settle.amount)) : '')}</button>
         </div>
       </div>
     `);
@@ -4173,7 +4124,9 @@
         const share = preview.shares?.find(item => String(item.key) === element.dataset.seShare);
         element.textContent = preview.valid && share ? fmtCur(share.share) : '-';
       });
-      document.getElementById('seBalanceStatus').textContent = preview.valid ? 'Balanced' : 'Check split values';
+      document.getElementById('seBalanceStatus').textContent = preview.valid ? 'Balanced' : (total > 0 ? (preview.error || 'Check split values') : 'Enter an amount');
+      const mine = document.getElementById('lsMyShare');
+      if (mine) { const own = preview.shares?.find(item => String(item.key) === 'self'); mine.textContent = preview.valid && own ? fmtCur(own.share) : fmtCur(0); }
       document.getElementById('seReady').textContent = preview.valid ? 'Ready to save' : 'Check split values';
       const fill = document.getElementById('seProgressFill');
       fill.style.width = `${preview.valid ? 100 : progress?.target > 0 ? Math.max(0, Math.min(100, progress.entered / progress.target * 100)) : 0}%`;
@@ -4206,88 +4159,110 @@
 
   }
 
+  // Currency symbol for the amount boxes (₹, $, CA$ ...), from the Live Split currency.
+  function splitCurrencySymbol(code) {
+    const c = String(code || state.currency || window._currentUser?.currency_code || 'INR').toUpperCase();
+    try { return (new Intl.NumberFormat('en', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find(p => p.type === 'currency') || {}).value || c; }
+    catch (_) { return c; }
+  }
+  const SPLIT_TONES = ['#1b5e3f', '#8a5a00', '#2f55b5', '#6b3fb0', '#b4533a', '#2f7a6b'];
+  function splitChipAvatar(name, index) {
+    return '<span class="ls-chip-av" style="background:' + SPLIT_TONES[index % SPLIT_TONES.length] + '">' + escHtml(String(name) === 'You' ? 'Y' : splitInitials(name)) + '</span>';
+  }
+
   function renderCompactCreateModal(form) {
     const people = peopleForForm(form);
     const payerPeople = payerPeopleForForm(form);
     const scopedFriendIds = getTripScopedFriendIds(form.trip_id);
     const selectedKeys = form.selected;
-    const ownerKey = 'self';
     const selectablePeople = [{key:'self', name:'You'}, ...(state.friends || []).filter(friend => !scopedFriendIds || scopedFriendIds.has(Number(friend.id))).map(friend => ({key:String(friend.id), name:friend.name}))];
-    const visiblePeople = selectablePeople.filter(person => form.showMoreFriends || selectedKeys.has(person.key));
-    const hasMoreFriends = !scopedFriendIds || selectablePeople.some(person => !selectedKeys.has(person.key));
+    const filter = String(form.friendFilter || '').trim().toLowerCase();
+    const visiblePeople = selectablePeople.filter(person => selectedKeys.has(person.key) || form.showMoreFriends || !!scopedFriendIds || (filter && String(person.name).toLowerCase().includes(filter)));
+    const friendCount = selectablePeople.length - 1;
     const payerOptions = payerPeople.map(person => `<option value="${escHtml(person.key)}" ${form.paidBy === person.key ? 'selected' : ''}>${escHtml(person.name)}</option>`).join('');
     const tripAllowsExpenseOption = Number(form.trip_id || 0) > 0 ? tripAllowsOwnerExpenseOption(form.trip_id) : true;
+    const trip = Number(form.trip_id || 0) > 0 ? (state.trips || []).find(item => Number(item.id) === Number(form.trip_id)) : null;
+    const modeLabels = { equal: 'Equal', percent: '%', fraction: 'Fraction', amount: splitCurrencySymbol() + ' Exact', parts: 'Parts' };
+    const financeTarget = form.finance_target === 'expense' ? 'expense' : form.finance_target === 'card' ? 'card' : 'none';
     window.__modalHeaderActionsHTML = '';
     window.__modalClassName = 'split-editor-modal';
-    splitPopup('Add live split expense', `
-      <div class="split-editor">
-        <p class="se-subtitle">Add an expense and choose how to share it.</p>
-        <div class="se-fields">
-          <label class="se-amount">Amount<input class="fi" type="number" step="0.01" value="${escHtml(String(form.amount))}" onchange="liveSplitSetAmount(this.value)"></label>
-          <label>Date<input class="fi" type="date" value="${escHtml(form.date)}" onchange="liveSplitSetDate(this.value)"></label>
-          <label>Paid by<select class="fi" onchange="liveSplitSetPaidBy(this.value)">${payerOptions}</select></label>
-          <label class="se-details">Details<input class="fi" value="${escHtml(form.details)}" onchange="liveSplitSetDetails(this.value)"></label>
+    splitPopup('Add split', `
+      <div class="split-editor ls-add">
+        ${trip ? `<div class="ls-tripnote">Adding to trip <b>${escHtml(trip.name || 'Trip')}</b></div>` : ''}
+        <div class="ls-amt">
+          <span class="ls-cur">${escHtml(splitCurrencySymbol())}</span>
+          <input id="lsCreateAmount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" aria-label="Amount" value="${escHtml(String(form.amount ?? ''))}" onchange="liveSplitSetAmount(this.value)">
+          <button type="button" class="ls-icon" aria-label="Add this split by voice" onclick="liveSplitCreateVoice()">${splitIcon('mic')}</button>
         </div>
-        <div class="se-participant-head"><strong>Participants <small>&middot; ${selectedKeys.size} selected</small></strong>${hasMoreFriends || form.showMoreFriends ? `<button class="btn btn-s" aria-expanded="${!!form.showMoreFriends}" onclick="liveSplitCreateShowFriends()">${form.showMoreFriends ? 'Hide other friends' : '+ Add friends'}</button>` : ''}</div>
-        <div class="se-participants">${visiblePeople.map((person, index) => `<label class="se-person ${selectedKeys.has(String(person.key)) ? 'selected' : ''}"><span class="se-avatar" style="background:${index % 2 ? '#bb7b20' : '#205e45'}">${escHtml(String(person.name).split(/\s+/).map(word => word[0]).slice(0,2).join(''))}</span><span>${escHtml(person.name)}${String(person.key) === ownerKey ? ' (You)' : ''}</span><input type="checkbox" ${selectedKeys.has(String(person.key)) ? 'checked' : ''} onchange="liveSplitToggleParticipant('${escHtml(String(person.key))}')"></label>`).join('')}</div>
-        ${scopedFriendIds ? '<small>Only trip members can be participants.</small>' : ''}
-        ${form.showMoreFriends && !scopedFriendIds ? `<div class="se-fields"><label class="se-details">Find or add friend<input class="fi" id="liveSplitCreateInviteQ" value="${escHtml(state.createInvite.query || '')}" placeholder="Name, email or phone" onkeydown="if(event.key==='Enter')liveSplitDoCreateInviteSearch()"></label><button class="btn btn-s" onclick="liveSplitDoCreateInviteSearch()">Search</button><div class="se-details" id="liveSplitCreateInviteResults"></div></div>` : ''}
-        <strong>Split mode</strong>
-        <div class="se-modes">${MODES.map(mode => `<button class="${form.splitMode === mode.key ? 'active' : ''}" aria-pressed="${form.splitMode === mode.key}" onclick="liveSplitSetMode('${mode.key}')">${escHtml(mode.label)}</button>`).join('')}</div>
-        <p class="se-subtitle">${({equal:'Divide the amount equally between selected participants.',percent:'Give each person a percentage - total must be 100%.',fraction:'Give each person a fraction - total must be 1.',amount:'Enter each share - the amounts must match the total.',parts:'Enter relative parts for each person.'})[form.splitMode] || ''}</p>
-        <div class="se-shares"><div class="se-share-head"><span>Person</span><span>${escHtml(MODES.find(mode => mode.key === form.splitMode)?.label || 'Split')}</span><span>Share</span></div>
-          ${people.map((person,index) => `<div class="se-share-row"><div class="se-share-person"><span class="se-avatar" style="background:${index % 2 ? '#bb7b20' : '#205e45'}">${escHtml(String(person.name).slice(0,1))}</span><span>${escHtml(person.name)}</span></div><div>${form.splitMode === 'equal' ? '<small>Equal share</small>' : `<input class="fi" aria-label="${escHtml(person.name)} split value" type="number" min="0" step="${form.splitMode === 'fraction' ? '0.0001' : '0.01'}" value="${escHtml(String(form.splitValues[person.key] ?? ''))}" oninput="liveSplitSetValue('${escHtml(String(person.key))}',this.value)">`}</div><strong data-se-share="${escHtml(String(person.key))}"></strong></div>`).join('')}
+        <div class="ls-three">
+          <label class="fl">What for<input class="fi" placeholder="Dinner, petrol…" value="${escHtml(form.details || '')}" onchange="liveSplitSetDetails(this.value)"></label>
+          <label class="fl">Date<input class="fi" type="date" value="${escHtml(form.date)}" onchange="liveSplitSetDate(this.value)"></label>
+          <label class="fl">Paid by<select class="fi" onchange="liveSplitSetPaidBy(this.value)">${payerOptions}</select></label>
+        </div>
+        <div class="ls-between">
+          <span class="ls-lbl">Split between · <b>${selectedKeys.size} selected</b></span>
+          ${scopedFriendIds ? '' : `<button type="button" class="ls-mini ${form.showMoreFriends ? 'on' : ''}" aria-pressed="${!!form.showMoreFriends}" onclick="liveSplitCreateShowFriends()">${form.showMoreFriends ? 'Selected only' : 'All ' + friendCount + ' friends'}</button>
+          <input class="fi" id="liveSplitCreateInviteQ" placeholder="Find or add friend" aria-label="Find or add friend" value="${escHtml(form.friendFilter || '')}" oninput="liveSplitCreateFilter(this.value)" onkeydown="if(event.key==='Enter')liveSplitDoCreateInviteSearch()">`}
+        </div>
+        <div class="ls-people">${visiblePeople.map((person, index) => {
+          const on = selectedKeys.has(String(person.key));
+          return `<button type="button" class="ls-person ${on ? 'on' : ''}" aria-pressed="${on}" onclick="liveSplitToggleParticipant('${escHtml(String(person.key))}')">${splitChipAvatar(person.name, index)}${escHtml(person.name)}</button>`;
+        }).join('')}</div>
+        ${scopedFriendIds ? '<small class="ls-hint">Only trip members can be in this split</small>' : ''}
+        ${!scopedFriendIds && filter ? '<div id="liveSplitCreateInviteResults" class="ls-invite-results"></div>' : ''}
+        <div class="se-modes">${MODES.map(mode => `<button class="${form.splitMode === mode.key ? 'active' : ''}" aria-pressed="${form.splitMode === mode.key}" onclick="liveSplitSetMode('${mode.key}')">${escHtml(modeLabels[mode.key] || mode.label)}</button>`).join('')}</div>
+        <div class="ls-shares">
+          ${people.map((person, index) => `<div class="ls-share-row">${splitChipAvatar(person.name, index)}<span class="ls-share-name">${escHtml(person.name)}</span>${form.splitMode === 'equal' ? '' : `<input class="fi" aria-label="${escHtml(person.name)} split value" type="number" min="0" step="${form.splitMode === 'fraction' ? '0.0001' : '0.01'}" placeholder="${form.splitMode === 'percent' ? '%' : form.splitMode === 'parts' ? 'parts' : form.splitMode === 'fraction' ? '0.5' : '0.00'}" value="${escHtml(String(form.splitValues[person.key] ?? ''))}" oninput="liveSplitSetValue('${escHtml(String(person.key))}',this.value)">`}<strong data-se-share="${escHtml(String(person.key))}"></strong></div>`).join('')}
           <div class="se-balance"><div id="lsSplitProgress"></div><div id="seBalanceStatus"></div><div class="se-track"><div id="seProgressFill"></div></div></div>
         </div>
-        <div id="lsSplitPreview" class="se-preview"></div>
-      <div id="lsAddExpenseBlock" style="margin-top:12px">
+        <div id="lsSplitPreview" hidden></div>
+        <div id="lsAddExpenseBlock">
         ${tripAllowsExpenseOption ? `
-        <label class="fc"><input type="checkbox" ${form.addExpense ? 'checked' : ''} ${form.selected.has('self') ? '' : 'disabled'} onchange="liveSplitSetAddExpense(this.checked)"><span style="font-weight:600">Add my share to expenses${form.selected.has('self') ? '' : ' (select You first)'}</span></label>
-        ${form.addExpense ? `
-          <div style="margin-top:8px">
-            <div style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:6px">Expense Type</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="chip ${form.expense_type !== 'extra' ? 'active' : ''}" onclick="liveSplitSetExpenseType('fair')">Fair / Regular</button>
-              <button class="chip ${form.expense_type === 'extra' ? 'active' : ''}" onclick="liveSplitSetExpenseType('extra')">Extra / Non-essential</button>
-            </div>
-          </div>
-          ${splitExpenseCategoryField(form.category, true, form.subcategory)}
-          ${form.paidBy === 'self' ? `
-            <div style="margin-top:8px">
-              <div style="font-size:12px;color:var(--t2);font-weight:700;margin-bottom:6px">Post Full Amount To (optional)</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button class="chip ${form.finance_target === 'none' ? 'active' : ''}" onclick="liveSplitSetFinanceTarget('none')">None</button>
-                <button class="chip ${form.finance_target === 'expense' ? 'active' : ''}" onclick="liveSplitSetFinanceTarget('expense')">Expense / Bank</button>
-                <button class="chip ${form.finance_target === 'card' ? 'active' : ''}" onclick="liveSplitSetFinanceTarget('card')">Credit Card</button>
+          <div class="ls-mine">
+            <label class="fc"><input type="checkbox" ${form.addExpense ? 'checked' : ''} ${form.selected.has('self') ? '' : 'disabled'} onchange="liveSplitSetAddExpense(this.checked)"><span>Add my share (<b id="lsMyShare">—</b>) to Expenses${form.selected.has('self') ? '' : ' · select You first'}</span></label>
+            ${form.addExpense ? `
+              <div class="ls-seg ls-seg-sm" role="group" aria-label="Expense type">
+                <button type="button" class="${form.expense_type !== 'extra' ? 'on' : ''}" aria-pressed="${form.expense_type !== 'extra'}" onclick="liveSplitSetExpenseType('fair')">Fair</button>
+                <button type="button" class="${form.expense_type === 'extra' ? 'on' : ''}" aria-pressed="${form.expense_type === 'extra'}" onclick="liveSplitSetExpenseType('extra')">Extra</button>
               </div>
-            </div>
-            ${form.finance_target === 'expense' ? `
-              <label class="fl" style="margin-top:8px">Deduct From Bank (optional)
-                <select class="fi" onchange="liveSplitSetFinanceBank(this.value)">
-                  <option value="">Do not deduct</option>
-                  ${(state.bankAccounts || []).map((bank) => `<option value="${Number(bank.id)}" ${Number(form.bank_account_id) === Number(bank.id) ? 'selected' : ''}>${escHtml(String(bank.bank_name || 'Bank').trim())}${bank.account_name ? ` - ${escHtml(String(bank.account_name).trim())}` : ''}</option>`).join('')}
-                </select>
-              </label>
-            ` : form.finance_target === 'card' ? `
-              <label class="fl" style="margin-top:8px">Credit Card
-                <select class="fi" onchange="liveSplitSetFinanceCard(this.value)">
-                  <option value="">None</option>
-                  ${(state.creditCards || []).map((card) => `<option value="${Number(card.id)}" ${Number(form.card_id) === Number(card.id) ? 'selected' : ''}>${escHtml(String(card.card_name || 'Card').trim())} (${escHtml(String(card.bank_name || 'Bank').trim())} **${escHtml(String(card.last4 || ''))})</option>`).join('')}
-                </select>
-              </label>
-              <label class="fl">Discount % (optional)
-                <input class="fi" type="number" step="0.1" min="0" max="100" value="${escHtml(String(form.card_discount_pct ?? 0))}" onchange="liveSplitSetFinanceCardDiscount(this.value)">
-              </label>
-            ` : ``}
-          ` : ''}
-        ` : ''}
-        ` : (Number(form.trip_id || 0) > 0 ? '<div style="font-size:12px;color:var(--t3)">This trip is set to keep Live Split only, so "Add my share to expenses" is hidden.</div>' : '')}
-      </div>
-
+              ${splitExpenseCategoryField(form.category, true, form.subcategory)}
+              ${form.paidBy === 'self' ? `
+                <div class="ls-paidfrom"><span class="ls-lbl">Paid from</span>
+                  <div class="ls-seg ls-seg-sm" role="group" aria-label="Paid from">
+                    <button type="button" class="${financeTarget === 'none' ? 'on' : ''}" aria-pressed="${financeTarget === 'none'}" onclick="liveSplitSetFinanceTarget('none')">Not recorded</button>
+                    <button type="button" class="${financeTarget === 'expense' ? 'on' : ''}" aria-pressed="${financeTarget === 'expense'}" onclick="liveSplitSetFinanceTarget('expense')">Bank</button>
+                    <button type="button" class="${financeTarget === 'card' ? 'on' : ''}" aria-pressed="${financeTarget === 'card'}" onclick="liveSplitSetFinanceTarget('card')">Credit card</button>
+                  </div>
+                </div>
+                ${financeTarget === 'expense' ? `
+                  <label class="fl">Deduct from bank (optional)
+                    <select class="fi" onchange="liveSplitSetFinanceBank(this.value)">
+                      <option value="">Do not deduct</option>
+                      ${(state.bankAccounts || []).map((bank) => `<option value="${Number(bank.id)}" ${Number(form.bank_account_id) === Number(bank.id) ? 'selected' : ''}>${escHtml(String(bank.bank_name || 'Bank').trim())}${bank.account_name ? ` - ${escHtml(String(bank.account_name).trim())}` : ''}</option>`).join('')}
+                    </select>
+                  </label>
+                ` : financeTarget === 'card' ? `
+                  <div class="ls-two">
+                    <label class="fl">Credit card
+                      <select class="fi" onchange="liveSplitSetFinanceCard(this.value)">
+                        <option value="">None</option>
+                        ${(state.creditCards || []).map((card) => `<option value="${Number(card.id)}" ${Number(form.card_id) === Number(card.id) ? 'selected' : ''}>${escHtml(String(card.card_name || 'Card').trim())} (${escHtml(String(card.bank_name || 'Bank').trim())} **${escHtml(String(card.last4 || ''))})</option>`).join('')}
+                      </select>
+                    </label>
+                    <label class="fl">Discount %
+                      <input class="fi" type="number" step="0.1" min="0" max="100" value="${escHtml(String(form.card_discount_pct ?? 0))}" onchange="liveSplitSetFinanceCardDiscount(this.value)">
+                    </label>
+                  </div>
+                ` : ''}
+              ` : ''}
+            ` : ''}
+          </div>
+        ` : (trip ? '<small class="ls-hint">This trip keeps Live Split only, so “Add my share to Expenses” is hidden.</small>' : '')}
+        </div>
         <div class="se-footer"><strong id="seReady"></strong><button class="btn btn-s" onclick="closeModal()">Cancel</button><button class="btn btn-p" ${state.saveBusy ? 'disabled' : ''} onclick="liveSplitSave()">${state.saveBusy ? 'Saving...' : 'Save split'}</button></div>
       </div>`);
     refreshSplitStatus(form, people);
-    if (form.showMoreFriends && !scopedFriendIds) renderCreateInviteResults();
+    if (!scopedFriendIds && filter) renderCreateInviteResults();
   }
 
   function renderCreateModal() {
@@ -4931,7 +4906,7 @@
     const step = Number(form.wizardStep || 1);
     const appendMode = Number(form.existing_trip_id || 0) > 0;
     if (wizard || appendMode) window.__modalClassName = appendMode ? 'trip-wizard-modal trip-scan-modal' : 'trip-wizard-modal';
-    splitPopup(form.existing_trip_id ? `Scan Bill - ${escHtml(form.name)}` : 'New trip', `
+    splitPopup(form.existing_trip_id ? `Scan bill · ${escHtml(form.name)}` : 'New trip', `
       ${(voiceOnly || hasLiveSplitVoiceDrafts(form)) ? renderLiveSplitVoiceCard('trip', form.voice_drafts, form.voice_transcript) : ''}
       ${(voiceOnly || hasLiveSplitVoiceDrafts(form)) ? `
         <div style="padding:12px;border:1px solid rgba(22,101,52,.14);border-radius:12px;background:#ecfdf3;font-size:12px;color:var(--t2);margin-bottom:12px">
@@ -5773,7 +5748,7 @@
         .map((member) => String(member?.member_name || '').trim())
         .filter(Boolean),
     ].filter((name, index, arr) => arr.findIndex((item) => textKey(item) === textKey(name)) === index);
-    splitPopup(`Bulk Edit - ${escHtml(trip.name || 'Trip')}`, `
+    splitPopup(`Bulk edit · ${escHtml(trip.name || 'Trip')}`, `
       <div style="display:grid;gap:12px">
         <div style="padding:14px;border:1px solid #d8deea;border-radius:14px;background:linear-gradient(180deg,#f8fbff 0%,#f4faf7 100%)">
           <div style="font-size:15px;font-weight:900;color:var(--t1)">Edit Trip Rows</div>
@@ -6096,7 +6071,7 @@
     const canManage = !!trip.is_owner;
     const existingFriendIds = new Set((trip.members || []).map((member) => Number(member.friend_id || 0)).filter((id) => id > 0));
     const selectableFriends = (state.friends || []).filter((friend) => !existingFriendIds.has(Number(friend.id)));
-    splitPopup(`Trip Members - ${escHtml(trip.name || 'Trip')}`, `
+    splitPopup(`Members · ${escHtml(trip.name || 'Trip')}`, `
       <div style="display:grid;gap:10px">
         <div style="font-size:12px;color:var(--t3)">${canManage ? 'Manage trip members. Added app users can see this trip in Live Split.' : 'Trip members visible to you.'}</div>
         <label class="fl full" style="margin:0">
@@ -6506,7 +6481,7 @@
 
   async function openInviteModal() {
     state.invite = { query: '', results: [], searching: false, searched: false };
-    splitPopup('Invite To Live Split', `
+    splitPopup('Invite to Live Split', `
       <div style="display:grid;gap:14px">
         <div style="padding:12px;border:1px solid var(--line);border-radius:12px;background:#f8fcfa">
           <div style="font-size:13px;font-weight:700;color:var(--t1);margin-bottom:6px">Add App User</div>
@@ -7525,6 +7500,29 @@ function paymentManagerPreview(people, mode) {
     state.create.step = 1;
     renderCreateModal();
   };
+  window.liveSplitCreateFilter = function liveSplitCreateFilter(value) {
+    if (!state.create) return;
+    const before = !!String(state.create.friendFilter || '').trim();
+    state.create.friendFilter = String(value || '');
+    state.createInvite.query = state.create.friendFilter.trim();
+    state.createInvite.results = []; state.createInvite.searched = false;
+    const q = state.create.friendFilter.trim().toLowerCase();
+    // Filter the chips in place so typing keeps focus; re-render only when the results box must appear or go.
+    if (before !== !!q) {
+      renderCreateModal();
+      const input = document.getElementById('liveSplitCreateInviteQ');
+      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+      return;
+    }
+    renderCreateInviteResults();
+  };
+  window.liveSplitCreateVoice = function liveSplitCreateVoice() {
+    if (!state.create) return;
+    state.create.voice_only = true;
+    state.create.step = 2;
+    renderCreateModal();
+    startLiveSplitVoiceCapture('split').catch(() => {});
+  };
   window.liveSplitCreateShowFriends = function () {
     if (!state.create) return;
     state.create.showMoreFriends = !state.create.showMoreFriends;
@@ -7751,7 +7749,7 @@ function paymentManagerPreview(people, mode) {
         body: {
           expense_type: String(type || '').toLowerCase() === 'extra' ? 'extra' : 'fair',
           category: document.getElementById('lsExpenseCategory')?.value.trim() || null,
-          subcategory: document.getElementById('lsExpenseSubcategory')?.value.trim() || null,
+          ...(document.getElementById('lsExpenseSubcategory')?.value.trim() ? { subcategory: document.getElementById('lsExpenseSubcategory').value.trim() } : {}),
         },
       });
       if (!result?.success) throw new Error(result?.error || 'Could not add trip to expenses');
@@ -7778,7 +7776,7 @@ function paymentManagerPreview(people, mode) {
         method: 'POST', body: {
           is_extra: String(type || '').toLowerCase() === 'extra',
           category: document.getElementById('lsExpenseCategory')?.value.trim() || null,
-          subcategory: document.getElementById('lsExpenseSubcategory')?.value.trim() || null,
+          ...(document.getElementById('lsExpenseSubcategory')?.value.trim() ? { subcategory: document.getElementById('lsExpenseSubcategory').value.trim() } : {}),
         },
       });
       if (!result?.success) throw new Error(result?.error || 'Could not add share');

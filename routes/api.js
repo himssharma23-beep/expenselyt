@@ -30,6 +30,7 @@ const { assertPostgresConfigured } = require('../db/provider');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { adminRateLimiter } = require('../middleware/security');
 const { normalizeMessagePayload, sendExpoPushNotifications } = require('../utils/push-notifications');
+const { shouldPushNotification } = require('../utils/notification-prefs');
 const {
   sendSplitShareEmailsToTargets,
   sendTripLinkedEmailToUser,
@@ -644,8 +645,9 @@ async function ensureMobileVideoCacheFile(target, ffmpegCommand) {
   } catch (_err) {}
 
   if (!mobileVideoTranscodePromises.has(cacheKey)) {
+    // Declared outside the async task so the failure handler below can clean it up.
+    const tempPath = path.join(VIDEO_MOBILE_CACHE_DIR, `${cacheKey}.${process.pid}.${Date.now()}.tmp.mp4`);
     mobileVideoTranscodePromises.set(cacheKey, (async () => {
-      const tempPath = path.join(VIDEO_MOBILE_CACHE_DIR, `${cacheKey}.${process.pid}.${Date.now()}.tmp.mp4`);
       await new Promise((resolve, reject) => {
         const ffmpeg = spawn(ffmpegCommand, [
           '-hide_banner',
@@ -1199,6 +1201,7 @@ async function sendStoredNotificationToUser(userId, payload = {}) {
     to: row.token,
     title: notification.title,
     body: notification.body,
+    badge: Number.isFinite(Number(unread)) ? Number(unread) : undefined,
     user_id: userId,
     notification_id: notification.id,
     platform: row.platform,
@@ -1211,13 +1214,9 @@ async function sendStoredNotificationToUser(userId, payload = {}) {
     },
   })));
 
-  for (const ticketRow of (delivery?.tickets || [])) {
-    if (ticketRow?.ticket?.status !== 'ok') continue;
-    const pushedUserId = Number(ticketRow?.meta?.user_id || 0);
-    const notificationId = Number(ticketRow?.meta?.notification_id || 0);
-    if (pushedUserId === Number(userId) && notificationId > 0) {
-      await Promise.resolve(pgDb.markUserNotificationPushed(userId, notificationId));
-    }
+  // Expo and FCM both report per-device results; mark pushed if any device accepted it.
+  if ((delivery?.results || []).some((result) => result?.success)) {
+    await Promise.resolve(pgDb.markUserNotificationPushed(userId, notification.id));
   }
 
   return {
@@ -10651,11 +10650,14 @@ router.post('/admin/notifications/send', requireAdmin, async (req, res) => {
         })))
       : { ok: true, sent: 0, chunks: [], errors: [], tickets: [], receipts: [] };
 
-    for (const ticketRow of (delivery.tickets || [])) {
-      if (ticketRow?.ticket?.status !== 'ok') continue;
-      const userId = Number(ticketRow?.meta?.user_id || 0);
-      const notificationId = Number(ticketRow?.meta?.notification_id || 0);
-      if (userId > 0 && notificationId > 0) {
+    const pushedPairs = new Set();
+    for (const result of (delivery.results || [])) {
+      if (!result?.success) continue;
+      const userId = Number(result?.meta?.user_id || 0);
+      const notificationId = Number(result?.meta?.notification_id || 0);
+      const key = `${userId}:${notificationId}`;
+      if (userId > 0 && notificationId > 0 && !pushedPairs.has(key)) {
+        pushedPairs.add(key);
         await Promise.resolve(pgDb.markUserNotificationPushed(userId, notificationId));
       }
     }
@@ -10764,6 +10766,7 @@ router.post('/admin/ai-learning/test', requireAdmin, async (req, res) => {
   try {
     const question = String(req.body?.question || '').trim();
     if (!question) return res.status(400).json({ error: 'Question is required' });
+    const lookupMode = String(req.body?.mode || 'offline').toLowerCase() === 'online' ? 'online' : 'offline';
 
     let [summary, currentUser] = await Promise.all([
       Promise.resolve(getFinanceDb().getUserFinancialSummary(req.session.userId)),

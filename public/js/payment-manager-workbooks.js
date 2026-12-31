@@ -16,6 +16,7 @@
     window.__modalClassName='pm-workbook-modal';window.__modalOverlayClassName='pw-workbook-overlay';
     openModal('Payment manager',html);
     document.querySelector('#modalContent .modal-head h3')?.insertAdjacentHTML('beforebegin','<span class="ls-mark">PM</span>');
+    const pmHead=document.querySelector('#modalContent .modal-head h3');if(pmHead&&!pmHead.querySelector('.ls-sub'))pmHead.insertAdjacentHTML('beforeend','<small class="ls-sub">Group bills where one person collects and pays</small>');
     document.querySelector('#modalContent .modal-body').scrollTop=scroll;
     if(state)state.view=view;
   }

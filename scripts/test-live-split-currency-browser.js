@@ -88,9 +88,8 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
   assert.deepEqual(paid.finance,{bank_account_id:null});
 
   await page.evaluate(()=>liveSplitAddToExpense(25,'Dinner','2026-12-11','lsAddToExpenseBtn',2));
-  await page.focus('#lsExpenseCategory');
-  await page.waitForFunction(()=>document.querySelector('#lsExpenseCategories option')?.value==='Food & Drink');
-  await page.type('#lsExpenseCategory','Food & Drink');
+  await page.waitForSelector('.ls-cat[data-cat="Food & Drink"]');
+  await page.click('.ls-cat[data-cat="Food & Drink"]');
   await page.click('[onclick^="liveSplitConfirmAddToExpense(\'fair\'"]');
   await page.waitForFunction(()=>sent.some(item=>item.url==='/api/live-split/groups/2/add-to-expense'));
   const share=await page.evaluate(()=>sent.find(item=>item.url==='/api/live-split/groups/2/add-to-expense'));

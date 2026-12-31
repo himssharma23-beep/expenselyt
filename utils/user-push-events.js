@@ -96,6 +96,9 @@ async function createAndSendUserNotification(user, payload = {}) {
         title: created.title,
         body: created.body,
         badge: unreadCount,
+        platform: device.platform,
+        user_id: user.id,
+        notification_id: created.id,
         data: messageData,
       })));
       if ((delivery.results || []).some((result) => result?.success)) {

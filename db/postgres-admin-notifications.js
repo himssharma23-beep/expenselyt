@@ -1170,7 +1170,7 @@ async function cancelScheduledCampaign(campaignId, actorUserId = null) {
 
 async function listDeviceTokens(options = {}) {
   await ensureSchema();
-  await ensureMobileAuthSessionsTable();
+  await require('./postgres-auth').ensureMobileAuthSessionsTable();
   const pageSize = clampPageSize(options.page_size || 20);
   const offset = pageOffset(options.page || 1, pageSize);
   const search = String(options.search || '').trim().toLowerCase();
