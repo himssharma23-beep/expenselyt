@@ -15585,6 +15585,7 @@ async function downloadSocietyFunctionPdf(functionId) {
     body: {
       template: 'society',
       file_name: `society-function-${societyFunction.function_name || 'export'}`,
+      theme: window.AppTheme?.current || undefined,
       payload: {
         action: 'function_detail',
         detail: _societyDetail,

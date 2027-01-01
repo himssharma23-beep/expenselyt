@@ -49,6 +49,16 @@ const {
   buildSocietyPdfHtml,
 } = require('../utils/shared-pdf-html');
 const { generatePdfFileFromHtml, getPdfServerStatus, sanitizeBaseName } = require('../utils/server-pdf');
+const { finalizePdfHtml } = require('../utils/pdf-theme');
+const { getUserTheme } = require('../db/user-theme');
+const { IDS: THEME_IDS } = require('../public/js/theme-colors');
+
+// PDFs follow the colour theme the user picked: the one the client is showing, else the saved one.
+async function resolvePdfTheme(req) {
+  const asked = String(req.body?.theme || '').trim().toLowerCase();
+  if (THEME_IDS.includes(asked)) return asked;
+  try { return await getUserTheme(req.session.userId); } catch (_err) { return 'forest'; }
+}
 const { sendLiveSplitInviteEmail, sendTenantPaymentRequestEmail, sendSocietyPaymentRequestEmail, sendVideoSeasonAccessRequestEmail, ADMIN_EMAIL } = require('../utils/mailer');
 const { sendSms, normalizePhone, isSmsEnabled } = require('../utils/sms');
 const {
@@ -124,7 +134,7 @@ router.post('/pdf/render-html', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Unsupported PDF template.' });
     }
 
-    res.json({ html });
+    res.json({ html: finalizePdfHtml(html, await resolvePdfTheme(req)) });
   } catch (err) {
     res.status(500).json({ error: err.message || 'Could not build PDF HTML.' });
   }
@@ -173,6 +183,7 @@ router.post('/pdf/render-file', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Unsupported PDF template.' });
     }
 
+    html = finalizePdfHtml(html, await resolvePdfTheme(req));
     const result = await generatePdfFileFromHtml(html, sanitizeBaseName(fileNameBase || 'report'));
     const appBase = String(process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/,'');
     res.json({

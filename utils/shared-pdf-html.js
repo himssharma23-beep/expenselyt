@@ -1,4 +1,6 @@
 const { buildSocietyCustomMobilePdf } = require('./society-mobile-pdf');
+const { pdfThemeVars, pdfPageCss } = require('./pdf-theme');
+const { todayIso } = require('./request-date');
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -274,6 +276,19 @@ function createFormatters(prefs = {}) {
   return { fmtCur, fmtDate, currencyCode, localeCode, timeZone };
 }
 
+function pdfGeneratedLabel() {
+  let day = '';
+  try {
+    const iso = todayIso();
+    day = new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  } catch (_err) {
+    day = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  return `Expense Lite AI · Generated ${day}`;
+}
+
+const CARD_TONES = { green: 'good', red: 'bad', amber: 'warn', blue: 'info', good: 'good', bad: 'bad', warn: 'warn', info: 'info' };
+
 function renderSummaryCards(totals) {
   const cards = Array.isArray(totals.cards) ? totals.cards : [
     { label: 'Total', value: totals.total },
@@ -281,190 +296,200 @@ function renderSummaryCards(totals) {
     { label: 'Extra', value: totals.extra },
     { label: 'Entries', value: totals.count },
   ];
-
-  return cards.map((card) => `
-    <div class="card">
-      <div class="label">${escapeHtml(card.label)}</div>
-      <div class="value">${escapeHtml(card.value)}</div>
-    </div>
-  `).join('');
+  const cols = Math.max(1, Math.min(cards.length, 4));
+  return `<div class="kpis" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cards.map((card) => `
+    <div class="kpi ${CARD_TONES[String(card.color || card.tone || '').toLowerCase()] || ''}">
+      <div class="kpi-label">${escapeHtml(card.label)}</div>
+      <div class="kpi-value">${escapeHtml(card.value)}</div>
+      ${card.meta ? `<div class="kpi-meta">${escapeHtml(card.meta)}</div>` : ''}
+    </div>`).join('')}
+  </div>`;
 }
+
+// Numbers, amounts and percentages read best right-aligned; decide per column from its body cells.
+const NUMERIC_CELL = /^[-+−]?\s*(?:[A-Z]{1,3}\s?\$|[A-Z]{3}|₹|Rs\.?|\$|€|£|¥)?\s*[-+−]?\d[\d,]*(?:\.\d+)?\s*(?:%|[KkLM]|Cr|L)?$/;
+function numericColumns(rows, count) {
+  const result = [];
+  for (let i = 0; i < count; i += 1) {
+    let seen = 0, numeric = 0;
+    for (const row of rows) {
+      const text = String(row?.[i] ?? '').replace(/ /g, ' ').trim();
+      if (!text || text === '-' || text === '—') continue;
+      seen += 1;
+      if (NUMERIC_CELL.test(text)) numeric += 1;
+    }
+    if (seen && numeric === seen) result.push(i);
+  }
+  return result;
+}
+
+function densityClass(count) {
+  if (count >= 10) return 'xdense';
+  if (count >= 7) return 'dense';
+  return '';
+}
+
+const TOTAL_ROW = /^(grand\s+)?totals?\b|^net\b|^all time total\b/i;
 
 function renderRows(rows) {
   return rows.map((row) => `
     <tr>
       <td>${escapeHtml(row.primary)}</td>
-      <td>${escapeHtml(row.secondary)}</td>
-      <td class="amount">${escapeHtml(row.amount)}</td>
+      <td class="meta">${escapeHtml(row.secondary)}</td>
+      <td class="num">${escapeHtml(row.amount)}</td>
       <td class="meta">${escapeHtml(row.meta)}</td>
     </tr>
   `).join('');
 }
 
 function buildReportPdfHtml({ title, subtitle, breadcrumb, totals, rows }) {
-  return `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <title>${escapeHtml(title)}</title>
-        <style>
-          @page { size: A4 portrait; margin: 10mm; }
-          * { box-sizing: border-box; }
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #173228; padding: 0; margin: 0; font-size: 11px; }
-          .hero { background: linear-gradient(135deg, #2d6a43, #3f8258); color: white; border-radius: 18px; padding: 18px; margin-bottom: 14px; }
-          .hero h1 { font-size: 28px; margin: 0 0 6px 0; line-height: 1.08; }
-          .hero p { margin: 0; color: rgba(255,255,255,0.78); font-size: 12px; }
-          .crumb { font-size: 11px; color: #728078; margin-bottom: 16px; }
-          .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-          .card { border: 1px solid #d6e3da; border-radius: 14px; padding: 14px; background: #fff; }
-          .label { color: #869990; text-transform: uppercase; font-size: 9px; font-weight: 800; letter-spacing: 0.12em; margin-bottom: 6px; }
-          .value { font-size: 22px; font-weight: 800; color: #173228; line-height: 1.12; }
-          h2 { font-size: 16px; margin: 0 0 12px 0; color: #16261f; }
-          .table-card { border: 1px solid #dfebe5; border-radius: 14px; overflow: hidden; page-break-inside: avoid; }
-          table { width: 100%; border-collapse: collapse; table-layout: auto; }
-          th, td { border-bottom: 1px solid #e2ece7; padding: 9px; text-align: left; vertical-align: top; line-height: 1.4; overflow-wrap: anywhere; word-break: break-word; }
-          th { background: #155839; color: #fff; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
-          tbody tr:nth-child(even) td { background: #f8fbf9; }
-          td.amount { white-space: nowrap; font-weight: 700; color: #173228; }
-          td.meta { color: #728078; }
-        </style>
-      </head>
-      <body>
-        <div class="hero">
-          <h1>${escapeHtml(title)}</h1>
-          <p>${escapeHtml(subtitle)}</p>
-        </div>
-        <div class="crumb">${escapeHtml(breadcrumb)}</div>
-        <div class="grid">${renderSummaryCards(totals)}</div>
-        <h2>Details</h2>
-        <div class="table-card">
-          <table>
-            <thead>
-              <tr>
-                <th>Label</th>
-                <th>Details</th>
-                <th>Amount</th>
-                <th>Split</th>
-              </tr>
-            </thead>
-            <tbody>${renderRows(rows)}</tbody>
-          </table>
-        </div>
-      </body>
-    </html>
-  `;
+  return buildStructuredPdfHtml({ title, subtitle, breadcrumb, totals: totals || null, rows: rows || [] });
 }
 
 function renderInfoSections(sections = []) {
   return sections.map((section) => `
-    <div class="info-section">
+    <section class="block">
       <h2>${escapeHtml(section.title || '')}</h2>
       <div class="info-grid">
         ${(section.rows || []).map((row) => `
-          <div class="info-card">
-            <div class="label">${escapeHtml(row.label || '')}</div>
+          <div class="info-item">
+            <div class="info-label">${escapeHtml(row.label || '')}</div>
             <div class="info-value">${escapeHtml(row.value || '-')}</div>
           </div>
         `).join('')}
       </div>
-    </div>
+    </section>
   `).join('');
 }
 
 function renderTables(tables = []) {
-  return tables.map((table) => `
-    <div class="table-section">
-      <h2>${escapeHtml(table.title || '')}</h2>
-      ${table.subtitle ? `<div class="meta">${escapeHtml(table.subtitle)}</div>` : ''}
+  return tables.map((table) => {
+    const headerRows = table.headerRows || [(table.columns || []).map((content) => ({ content }))];
+    const rows = table.rows || [];
+    const count = Math.max(
+      ...headerRows.map((hr) => hr.reduce((n, cell) => n + Math.max(1, Number(cell.colSpan) || 1), 0)),
+      ...rows.map((row) => (row || []).length),
+      1
+    );
+    const autoNumeric = numericColumns(rows, count);
+    const align = (index) => {
+      const explicit = table.columnAlignments?.[index];
+      if (['left', 'center', 'right'].includes(explicit)) return explicit;
+      if (autoNumeric.includes(index)) return 'right';
+      if (!table.columnAlignments && table.headerRows && index >= 3) return 'right';
+      return '';
+    };
+    return `
+    <section class="block">
+      ${table.title ? `<h2>${escapeHtml(table.title)}</h2>` : ''}
+      ${table.subtitle ? `<div class="sub">${escapeHtml(table.subtitle)}</div>` : ''}
       <div class="table-card">
-        <table>
+        <table class="${densityClass(count)}">
           <thead>
-            ${(table.headerRows || [(table.columns || []).map((content) => ({ content }))]).map((headers) => `<tr>${headers.map((cell) => `<th colspan="${Math.max(1, Number(cell.colSpan) || 1)}" rowspan="${Math.max(1, Number(cell.rowSpan) || 1)}">${escapeHtml(cell.content || '')}</th>`).join('')}</tr>`).join('')}
+            ${headerRows.map((headers) => `<tr>${headers.map((cell, index) => `<th colspan="${Math.max(1, Number(cell.colSpan) || 1)}" rowspan="${Math.max(1, Number(cell.rowSpan) || 1)}"${headers.length === count && align(index) === 'right' ? ' class="r"' : ''}>${escapeHtml(cell.content || '')}</th>`).join('')}</tr>`).join('')}
           </thead>
           <tbody>
-            ${(table.rows || []).map((row) => `
-              <tr>
-                ${(row || []).map((cell, index) => `
-                  <td style="${(table.boldColumnIndices || []).includes(index) ? 'font-weight:700;' : ''}${['left', 'center', 'right'].includes(table.columnAlignments?.[index]) ? `text-align:${table.columnAlignments[index]};` : !table.columnAlignments && table.headerRows && index >= 3 ? 'text-align:right;' : ''}" class="${index === (table.amountColumnIndex ?? -1) ? 'amount' : index === (table.metaColumnIndex ?? -1) ? 'meta' : ''}">
-                    ${escapeHtml(cell ?? '')}
-                  </td>
-                `).join('')}
-              </tr>
-            `).join('')}
+            ${rows.map((row) => {
+              const first = String((row || []).find((cell) => String(cell ?? '').trim()) ?? '').trim();
+              return `<tr${TOTAL_ROW.test(first) ? ' class="total"' : ''}>${(row || []).map((cell, index) => {
+                const a = align(index);
+                const classes = [
+                  a === 'right' ? 'num' : a === 'center' ? 'c' : '',
+                  index === (table.amountColumnIndex ?? -1) ? 'num strong' : '',
+                  index === (table.metaColumnIndex ?? -1) ? 'meta' : '',
+                  (table.boldColumnIndices || []).includes(index) ? 'strong' : '',
+                ].filter(Boolean).join(' ');
+                return `<td${classes ? ` class="${classes}"` : ''}>${escapeHtml(cell ?? '')}</td>`;
+              }).join('')}</tr>`;
+            }).join('')}
           </tbody>
         </table>
       </div>
-    </div>
-  `).join('');
+    </section>`;
+  }).join('');
 }
 
-function buildStructuredPdfHtml({ title, subtitle, breadcrumb, totals = null, rows = [], sections = [], tables = [], landscape = false }) {
-  return `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <title>${escapeHtml(title)}</title>
-        <style>
-          @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 10mm; }
-          * { box-sizing: border-box; }
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #173228; padding: 0; margin: 0; font-size: 11px; }
-          .hero { background: linear-gradient(135deg, #2d6a43, #3f8258); color: white; border-radius: 18px; padding: 18px; margin-bottom: 14px; }
-          .hero h1 { font-size: 28px; margin: 0 0 6px 0; line-height: 1.08; }
-          .hero p { margin: 0; color: rgba(255,255,255,0.78); font-size: 12px; }
-          .crumb { font-size: 11px; color: #728078; margin-bottom: 16px; }
-          .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-          .info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-          .card, .info-card { border: 1px solid #d6e3da; border-radius: 14px; padding: 14px; background: #fff; }
-          .label { color: #869990; text-transform: uppercase; font-size: 9px; font-weight: 800; letter-spacing: 0.12em; margin-bottom: 6px; }
-          .value, .info-value { font-size: 22px; font-weight: 800; color: #173228; line-height: 1.12; }
-          h2 { font-size: 16px; margin: 0 0 12px 0; color: #16261f; }
-          .table-section, .info-section { margin-bottom: 16px; break-inside: auto; page-break-inside: auto; }
-          .table-section h2, .info-section h2 { break-after: avoid; page-break-after: avoid; }
-          .info-card { break-inside: avoid; page-break-inside: avoid; }
-          .table-card { border: 1px solid #dfebe5; border-radius: 14px; overflow: hidden; break-inside: auto; page-break-inside: auto; }
-          table { width: 100%; border-collapse: collapse; table-layout: auto; }
-          thead { display: table-header-group; }
-          tfoot { display: table-footer-group; }
-          tr { break-inside: avoid; page-break-inside: avoid; }
-          th, td { border-bottom: 1px solid #e2ece7; padding: 9px; text-align: left; vertical-align: top; line-height: 1.4; overflow-wrap: anywhere; word-break: break-word; }
-          th { background: #155839; color: #fff; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
-          tbody tr:nth-child(even) td { background: #f8fbf9; }
-          td.amount { white-space: nowrap; font-weight: 700; color: #173228; }
-          td.meta { color: #728078; }
-        </style>
-      </head>
-      <body>
-        <div class="hero">
-          <h1>${escapeHtml(title)}</h1>
-          <p>${escapeHtml(subtitle)}</p>
+// Shared look of the app's PDFs (structured reports). Colours come from the theme variables.
+const PDF_DOC_CSS = `
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; color: var(--text); margin: 0; font-size: 10px; line-height: 1.4; background: #fff; }
+  .hero { background: linear-gradient(120deg, var(--ink), var(--ink2)); color: var(--on-ink); border: 1px solid var(--ink-line); border-radius: 12px; padding: 14px 16px 13px; margin-bottom: 10px; break-inside: avoid; }
+  .brand { font-size: 8px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--brand); display: flex; align-items: center; gap: 6px; }
+  .brand i { width: 7px; height: 7px; border-radius: 2px; background: var(--brand); display: inline-block; }
+  .hero h1 { font-size: 19px; line-height: 1.15; margin: 6px 0 3px; font-weight: 800; color: var(--on-ink); }
+  .hero p { margin: 0; color: var(--on-ink2); font-size: 10.5px; }
+  .crumb { display: inline-block; font-size: 9px; color: var(--accent-text); background: var(--soft); border-radius: 999px; padding: 3px 9px; margin: 0 0 10px; font-weight: 600; }
+  .kpis { display: grid; gap: 7px; margin: 0 0 12px; }
+  .kpi { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 9px; padding: 8px 10px; background: #fff; break-inside: avoid; }
+  .kpi.good { border-left-color: var(--good); } .kpi.bad { border-left-color: var(--bad); } .kpi.warn { border-left-color: var(--warn); } .kpi.info { border-left-color: var(--info); }
+  .kpi-label { color: var(--muted); font-size: 7.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+  .kpi-value { font-size: 14px; font-weight: 800; color: var(--text); margin-top: 3px; line-height: 1.15; overflow-wrap: anywhere; }
+  .kpi.good .kpi-value { color: var(--good); } .kpi.bad .kpi-value { color: var(--bad); } .kpi.warn .kpi-value { color: var(--warn); }
+  .kpi-meta { color: var(--muted); font-size: 8px; margin-top: 2px; }
+  .block { margin: 0 0 12px; }
+  h2 { font-size: 11.5px; margin: 0 0 5px; color: var(--text); font-weight: 800; padding-left: 8px; border-left: 3px solid var(--accent); line-height: 1.2; break-after: avoid; page-break-after: avoid; }
+  .sub { color: var(--muted); font-size: 8.5px; margin: -1px 0 6px 11px; }
+  .info-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .info-item { padding: 7px 10px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); break-inside: avoid; }
+  .info-item:nth-child(3n) { border-right: none; }
+  .info-label { color: var(--muted); font-size: 7.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .info-value { font-size: 10.5px; font-weight: 700; color: var(--text); margin-top: 2px; overflow-wrap: anywhere; }
+  .table-card { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; table-layout: auto; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  th { background: var(--soft); color: var(--accent-text); font-size: 7.8px; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; text-align: left; padding: 6px 8px; border-bottom: 1.5px solid var(--accent); vertical-align: bottom; }
+  td { padding: 5.5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
+  tbody tr:nth-child(even) td { background: var(--soft2); }
+  tbody tr:last-child td { border-bottom: none; }
+  tr.total td { background: var(--soft) !important; font-weight: 800; color: var(--accent-text); border-top: 1px solid var(--accent); }
+  th.r, td.num { text-align: right; }
+  td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.c { text-align: center; }
+  td.strong { font-weight: 700; }
+  td.meta { color: var(--muted); }
+  table.dense th { font-size: 7px; padding: 5px 5px; letter-spacing: .04em; }
+  table.dense td { font-size: 8.6px; padding: 4.5px 5px; }
+  table.xdense th { font-size: 6.4px; padding: 4px 3px; letter-spacing: .02em; }
+  table.xdense td { font-size: 7.6px; padding: 3.5px 3px; }
+  table.xdense td.num { white-space: normal; }
+`;
+
+function buildStructuredPdfHtml({ title, subtitle, breadcrumb, totals = null, rows = [], sections = [], tables = [] }) {
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtml(title)}</title>
+    <style>${pdfThemeVars()}
+      ${pdfPageCss(pdfGeneratedLabel())}
+      ${PDF_DOC_CSS}
+    </style>
+  </head>
+  <body>
+    <header class="hero">
+      <div class="brand"><i></i>Expense Lite AI</div>
+      <h1>${escapeHtml(title)}</h1>
+      ${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}
+    </header>
+    ${breadcrumb ? `<div class="crumb">${escapeHtml(breadcrumb)}</div>` : ''}
+    ${totals ? renderSummaryCards(totals) : ''}
+    ${rows?.length ? `
+      <section class="block">
+        <h2>Details</h2>
+        <div class="table-card">
+          <table>
+            <thead><tr><th>Label</th><th>Details</th><th class="r">Amount</th><th>Split</th></tr></thead>
+            <tbody>${renderRows(rows)}</tbody>
+          </table>
         </div>
-        <div class="crumb">${escapeHtml(breadcrumb || '')}</div>
-        ${totals ? `<div class="grid">${renderSummaryCards(totals)}</div>` : ''}
-        ${rows?.length ? `
-          <div class="table-section">
-            <h2>Details</h2>
-            <div class="table-card">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Label</th>
-                    <th>Details</th>
-                    <th>Amount</th>
-                    <th>Split</th>
-                  </tr>
-                </thead>
-                <tbody>${renderRows(rows)}</tbody>
-              </table>
-            </div>
-          </div>
-        ` : ''}
-        ${renderInfoSections(sections)}
-        ${renderTables(tables)}
-      </body>
-    </html>
-  `;
+      </section>
+    ` : ''}
+    ${renderInfoSections(sections)}
+    ${renderTables(tables)}
+  </body>
+</html>`;
 }
 
 function buildSocietyHelpers(prefs = {}) {
@@ -616,7 +641,7 @@ function buildSocietyHelpers(prefs = {}) {
       <table class="${options.compact ? 'compact-table' : ''}">
         ${colgroup}
         <thead>
-          <tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('')}</tr>
+          <tr>${columns.map((column, index) => `<th class="${options.numericColumns?.includes(index) ? 'num' : options.centerColumns?.includes(index) ? 'center' : ''}">${escapeHtml(column)}</th>`).join('')}</tr>
         </thead>
         <tbody>
           ${rows.map((row) => `<tr>${row.map((cell, index) => renderCell(cell, index)).join('')}</tr>`).join('')}
@@ -627,8 +652,9 @@ function buildSocietyHelpers(prefs = {}) {
   }
 
   function summaryCards(cards, options = {}) {
+    const cols = Math.max(1, Math.min(cards.length, 5));
     return `
-      <div class="cards ${options.className || ''}">
+      <div class="cards ${options.className || ''}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">
         ${cards.map((card) => `
           <div class="card ${card.tone || ''}">
             <div class="card-label">${escapeHtml(card.label)}</div>
@@ -644,89 +670,78 @@ function buildSocietyHelpers(prefs = {}) {
     const metaParts = [location || 'Location not added', metaRight || '', period || ''].filter(Boolean);
     return `
       <div class="hero">
-        <div class="hero-grid">
-          <div class="hero-copy">
-            <div class="eyebrow">Society Report</div>
-            <div class="title">${escapeHtml(title || 'Society')}</div>
-            <div class="subtitle">${escapeHtml(metaParts.join(' · '))}</div>
-            <div class="hero-foot">Generated by Expense Lite AI · ${escapeHtml(new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }))}</div>
-          </div>
-          ${cards.length ? summaryCards(cards, { className: 'hero-cards' }) : ''}
-        </div>
+        <div class="eyebrow"><i></i>Society Report · Expense Lite AI</div>
+        <div class="title">${escapeHtml(title || 'Society')}</div>
+        <div class="subtitle">${escapeHtml(metaParts.join(' · '))}</div>
       </div>
+      ${cards.length ? summaryCards(cards, { className: 'hero-cards' }) : ''}
     `;
   }
 
   function renderSectionBand(leftTitle, rightTitle = '') {
     return `
       <div class="section-band">
-        <div class="section-band-left">
-          <span class="section-dot"></span>
-          <span>${escapeHtml(leftTitle)}</span>
-        </div>
+        <div class="section-band-left">${escapeHtml(leftTitle)}</div>
         ${rightTitle ? `<div class="section-band-right">${escapeHtml(rightTitle)}</div>` : ''}
       </div>
     `;
   }
 
-  function buildPdfShell({ hero, body, landscape = false }) {
-    return `
-      <!DOCTYPE html>
+  // Society PDFs: always A4 portrait; colours come from the theme variables.
+  function buildPdfShell({ hero, body }) {
+    return `<!DOCTYPE html>
       <html>
         <head>
           <meta charset="utf-8" />
-          <style>
-            @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 10mm; }
-            * { box-sizing: border-box; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #173228; font-size: 11px; margin: 0; }
-            .hero { background: linear-gradient(135deg, #2d6a43, #3f8258); border-radius: 18px; padding: 18px; color: #fff; margin-bottom: 14px; }
-            .hero-grid { display: table; width: 100%; table-layout: fixed; }
-            .hero-copy { display: table-cell; width: 44%; vertical-align: top; padding-right: 12px; }
-            .eyebrow { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #c2d8c9; font-weight: 800; }
-            .title { font-size: 28px; line-height: 1.08; font-weight: 800; margin-top: 8px; }
-            .subtitle { margin-top: 10px; color: #cfe0d4; font-size: 12px; }
-            .hero-foot { margin-top: 34px; color: #b4c9bc; font-size: 10px; }
-            .cards { display: table; width: 100%; table-layout: fixed; border-spacing: 8px 0; }
-            .hero-cards { display: table-cell; width: 56%; vertical-align: top; }
-            .hero-cards .card { padding: 10px 11px; min-height: 88px; }
-            .card { display: table-cell; background: #fafcfb; border: 1px solid #d6e3da; border-radius: 12px; padding: 12px; vertical-align: top; }
-            .card.green { border-top: 4px solid #3d7d54; }
-            .card.red { border-top: 4px solid #c55344; }
-            .card.blue { border-top: 4px solid #4060b5; }
-            .card.neutral { border-top: 4px solid #666666; }
-            .card-label { color: #869990; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; margin-bottom: 8px; }
-            .card-value { font-size: 18px; line-height: 1.15; font-weight: 800; color: #173228; }
-            .card.green .card-value { color: #3d7d54; }
-            .card.red .card-value { color: #c55344; }
-            .card.blue .card-value { color: #4060b5; }
-            .card.neutral .card-value { color: #666666; }
-            .card-meta { color: #9daea5; font-size: 10px; margin-top: 14px; }
-            .cards-large { margin-bottom: 14px; }
-            .cards-large .card { min-height: 98px; }
-            .section-band { margin: 10px 0 10px; border: 1px solid #e8edea; border-radius: 12px; background: #fff; padding: 9px 12px; display: table; width: 100%; table-layout: fixed; }
-            .section-band-left, .section-band-right { display: table-cell; vertical-align: middle; }
-            .section-band-left { font-size: 13px; font-weight: 800; color: #192128; }
-            .section-band-right { text-align: right; color: #8a959d; font-size: 11px; }
-            .section-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3a8555; margin-right: 8px; vertical-align: middle; }
-            .months-note { color: #708078; font-size: 11px; margin: 0 0 10px; }
-            .spacer { height: 8px; }
-            .table-card { border: 1px solid #dfebe5; border-radius: 14px; overflow: hidden; }
+          <style>${pdfThemeVars()}
+            ${pdfPageCss(pdfGeneratedLabel())}
+            * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            body { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; color: var(--text); font-size: 10px; line-height: 1.4; margin: 0; background: #fff; }
+            .hero { background: linear-gradient(120deg, var(--ink), var(--ink2)); color: var(--on-ink); border: 1px solid var(--ink-line); border-radius: 12px; padding: 14px 16px 13px; margin-bottom: 9px; break-inside: avoid; }
+            .eyebrow { font-size: 8px; letter-spacing: .16em; text-transform: uppercase; color: var(--brand); font-weight: 800; display: flex; align-items: center; gap: 6px; }
+            .eyebrow i { width: 7px; height: 7px; border-radius: 2px; background: var(--brand); display: inline-block; }
+            .title { font-size: 19px; line-height: 1.15; font-weight: 800; margin-top: 6px; color: var(--on-ink); }
+            .subtitle { margin-top: 3px; color: var(--on-ink2); font-size: 10.5px; }
+            .cards { display: grid; gap: 7px; margin: 0 0 11px; }
+            .card { background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 9px; padding: 8px 10px; break-inside: avoid; }
+            .card.green { border-left-color: var(--good); }
+            .card.red { border-left-color: var(--bad); }
+            .card.blue { border-left-color: var(--info); }
+            .card.neutral { border-left-color: #94A3B8; }
+            .card-label { color: var(--muted); font-size: 7.5px; letter-spacing: .1em; text-transform: uppercase; font-weight: 800; }
+            .card-value { font-size: 14px; line-height: 1.15; font-weight: 800; color: var(--text); margin-top: 3px; overflow-wrap: anywhere; }
+            .card.green .card-value { color: var(--good); }
+            .card.red .card-value { color: var(--bad); }
+            .card.blue .card-value { color: var(--info); }
+            .card.neutral .card-value { color: #475569; }
+            .card-meta { color: var(--muted); font-size: 8px; margin-top: 2px; }
+            .cards-large { margin-bottom: 10px; }
+            .section-band { margin: 12px 0 6px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; break-after: avoid; page-break-after: avoid; }
+            .section-band-left { font-size: 11.5px; font-weight: 800; color: var(--text); padding-left: 8px; border-left: 3px solid var(--accent); line-height: 1.2; }
+            .section-band-right { color: var(--muted); font-size: 8.5px; text-align: right; }
+            .months-note { color: var(--muted); font-size: 8.5px; margin: 0 0 6px; }
+            .spacer { height: 4px; }
+            .table-card { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
             table { width: 100%; border-collapse: collapse; table-layout: auto; }
             thead { display: table-header-group; }
             tfoot { display: table-row-group; }
             tr, td, th { page-break-inside: avoid; }
-            th { background: #155839; color: #fff; text-align: left; padding: 10px 9px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
-            td { border-bottom: 1px solid #e2ece7; padding: 9px; vertical-align: top; color: #1f3027; word-break: break-word; overflow-wrap: anywhere; line-height: 1.4; }
-            tbody tr:nth-child(even) td { background: #f8fbf9; }
-            tfoot td { background: #edf8f2; color: #176945; font-weight: 800; border-top: 2px solid #d4e9dd; }
-            .num { text-align: right; font-weight: 700; white-space: nowrap; }
+            th { background: var(--soft); color: var(--accent-text); text-align: left; padding: 6px 8px; font-size: 7.8px; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; border-bottom: 1.5px solid var(--accent); vertical-align: bottom; }
+            td { border-bottom: 1px solid var(--line); padding: 5.5px 8px; vertical-align: top; color: var(--text); word-break: break-word; overflow-wrap: anywhere; }
+            tbody tr:nth-child(even) td { background: var(--soft2); }
+            tfoot td { background: var(--soft); color: var(--accent-text); font-weight: 800; border-top: 1px solid var(--accent); border-bottom: none; }
+            .num { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
             .center { text-align: center; }
             .nowrap { white-space: nowrap; }
-            .compact-table th, .compact-table td { padding: 7px 6px; font-size: 10px; }
-            .badge-paid { display: inline-block; min-width: 58px; text-align: center; border-radius: 999px; padding: 3px 8px; font-weight: 800; font-size: 10px; }
-            .badge-paid.good { background: #eaf7ef; color: #176945; }
-            .badge-paid.avg { background: #fff5d8; color: #b77c12; }
-            .badge-paid.low { background: #ffeceb; color: #c94444; }
+            .compact-table th { padding: 4px 3px; font-size: 6.4px; letter-spacing: .02em; }
+            .compact-table td { padding: 3.5px 3px; font-size: 7.4px; }
+            .compact-table td.num { font-weight: 600; }
+            .badge-paid { display: inline-block; min-width: 50px; text-align: center; border-radius: 999px; padding: 2px 7px; font-weight: 800; font-size: 8.5px; }
+          </style>
+          <style data-pdf-keep>
+            .badge-paid.good { background: #E8F6EE; color: #15803D; }
+            .badge-paid.avg { background: #FEF3D7; color: #B45309; }
+            .badge-paid.low { background: #FDECEA; color: #C2410C; }
           </style>
         </head>
         <body>
@@ -977,7 +992,6 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
         period: monthLabel(monthKey),
         cards: statCardsData(detail, 'month'),
       }),
-      landscape: true,
       body: `
         ${renderSectionBand('Monthly Contributions', monthLabel(monthKey))}
         <div class="table-card">
@@ -1026,7 +1040,6 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
           { label: 'Selected Month', value: monthLabel(monthKey), meta: 'current filter', tone: 'neutral' },
         ],
       }),
-      landscape: true,
       body: `
         ${renderSectionBand(statusLabel, monthLabel(monthKey))}
         <div class="table-card">
@@ -1044,95 +1057,27 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
   if (action === 'mobile_month_v2') {
     const totals = detail?.totals || {};
     const monthKey = detail?.selected_month;
-    const monthHeading = monthLabel(monthKey);
     const pdfMembers = collapsePdfShopMembers(detail, detail?.members || [], [String(monthKey || '').trim()]);
-    const rows = pdfMembers.map((member) => `
-      <tr>
-        <td style="font-weight:800;color:#213f31;padding:14px 12px">${escapeHtml(memberLabel(member))}</td>
-        <td style="color:#63716a;padding:14px 12px">${escapeHtml(memberPhoneDisplay(member))}</td>
-        <td style="font-weight:800;color:#2f7b53;text-align:right;padding:14px 12px">${escapeHtml(fmtCur(member.selected_month_amount || 0))}</td>
-      </tr>
-    `).join('');
-    return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <style>
-            @page { size: A4 portrait; margin: 12mm; }
-            * { box-sizing: border-box; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #173228; margin: 0; font-size: 11px; background: #fff; }
-            .hero { background: #1f4a33; color: #fff; padding: 22px; margin-bottom: 18px; }
-            .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; font-weight: 800; opacity: .95; }
-            .title { font-size: 21px; font-weight: 800; margin-top: 10px; }
-            .subtitle { font-size: 13px; margin-top: 8px; opacity: .94; }
-            .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #d9e0db; margin: 0 8px 20px; }
-            .card { min-height: 138px; padding: 14px 14px 12px; border-right: 1px solid #d9e0db; border-bottom: 1px solid #d9e0db; }
-            .card:nth-child(2n) { border-right: none; }
-            .card:nth-last-child(-n+2) { border-bottom: none; }
-            .card-label { color: #6f7671; font-size: 10px; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 30px; }
-            .card-value { color: #244837; font-size: 22px; font-weight: 800; line-height: 1.2; }
-            .card-meta { color: #6f7671; font-size: 10px; margin-top: 32px; }
-            .members-wrap { margin: 0 10px 12px; }
-            .members-title { font-size: 16px; font-weight: 800; color: #244837; text-transform: uppercase; }
-            .members-sub { color: #6f7671; font-size: 11px; margin-top: 2px; }
-            .section-title { margin: 0 10px 10px; font-size: 17px; font-weight: 800; color: #244837; }
-            .table-wrap { border: 1px solid #dfe6e1; margin: 0; }
-            table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-            th { background: #2f6848; color: #fff; text-align: left; padding: 12px; font-size: 10px; font-weight: 800; }
-            td { border-bottom: 1px solid #e3ebe6; vertical-align: middle; font-size: 11px; word-break: break-word; overflow-wrap: anywhere; }
-            tbody tr:nth-child(even) td { background: #f4f8f5; }
-            tbody tr:last-child td { border-bottom: none; }
-          </style>
-        </head>
-        <body>
-          <div class="hero">
-            <div class="eyebrow">Society Report</div>
-            <div class="title">${escapeHtml(detail?.society?.name || 'Society')}</div>
-            <div class="subtitle">${escapeHtml(`${detail?.society?.location || 'Not added'} • ${Number(totals.member_count || 0)} Members • ${monthHeading}`)}</div>
-          </div>
-          <div class="cards">
-            <div class="card">
-              <div class="card-label">Total Collected</div>
-              <div class="card-value">${escapeHtml(fmtCur(totals.selected_month_collected || 0))}</div>
-              <div class="card-meta">${escapeHtml(`${Number(totals.selected_month_paid_count || 0)}/${Number(totals.member_count || 0)} paid`)}</div>
-            </div>
-            <div class="card">
-              <div class="card-label">Total Expenses</div>
-              <div class="card-value">${escapeHtml(fmtCur(totals.selected_month_spent || 0))}</div>
-              <div class="card-meta">${escapeHtml(`${Number(totals.selected_month_expense_count || 0)} entries`)}</div>
-            </div>
-            <div class="card">
-              <div class="card-label">Net Balance</div>
-              <div class="card-value">${escapeHtml(fmtCur(totals.selected_month_balance || 0))}</div>
-              <div class="card-meta">${escapeHtml(Number(totals.selected_month_balance || 0) >= 0 ? 'surplus' : 'deficit')}</div>
-            </div>
-            <div class="card">
-              <div class="card-label">Net Bank Balance</div>
-              <div class="card-value">${escapeHtml(fmtCur(totals.overall_balance || 0))}</div>
-              <div class="card-meta">till today</div>
-            </div>
-          </div>
-          <div class="members-wrap">
-            <div class="members-title">Members</div>
-            <div class="members-sub">${escapeHtml(`${Number(totals.member_count || 0)} registered`)}</div>
-          </div>
-          <div class="section-title">${escapeHtml(`Monthly Contributions - ${monthHeading}`)}</div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th style="width:52%">Member</th>
-                  <th style="width:28%">Phone</th>
-                  <th style="width:20%;text-align:right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </div>
-        </body>
-      </html>
-    `;
+    const rows = pdfMembers.map((member) => [memberLabel(member), memberPhoneDisplay(member), fmtCur(member.selected_month_amount || 0)]);
+    return buildPdfShell({
+      hero: renderHero({
+        title: detail?.society?.name || 'Society',
+        location: detail?.society?.location || 'Not added',
+        metaRight: `${Number(totals.member_count || 0)} Members`,
+        period: monthLabel(monthKey),
+        cards: statCardsData(detail, 'month').slice(0, 4),
+      }),
+      body: `
+        ${renderSectionBand('Monthly Contributions', `${monthLabel(monthKey)} · ${Number(totals.member_count || 0)} registered`)}
+        <div class="table-card">
+          ${renderTable(['Member', 'Phone', 'Amount'], rows, {
+            numericColumns: [2],
+            columnWidths: ['52%', '28%', '20%'],
+            footer: [['Total', '', fmtCur(pdfMembers.reduce((sum, member) => sum + Number(member.selected_month_amount || 0), 0))]],
+          })}
+        </div>
+      `,
+    });
   }
 
   if (action === 'mobile_month') {
@@ -1156,7 +1101,6 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
         period: monthLabel(monthKey),
         cards: statCardsData(detail, 'month'),
       }),
-      landscape: false,
       body: `
         ${renderSectionBand('Monthly Contributions', `${monthLabel(monthKey)} • Mobile view`)}
         <div class="table-card">
@@ -1201,7 +1145,6 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
           { label: 'Net Amount', value: fmtCur(target?.net_amount || 0), meta: Number(target?.net_amount || 0) >= 0 ? 'surplus' : 'deficit', tone: Number(target?.net_amount || 0) >= 0 ? 'green' : 'red' },
         ],
       }),
-      landscape: true,
       body: `
         ${bankRows.length ? `
           ${renderSectionBand('Bank Summary', 'Function transactions only')}
@@ -1290,7 +1233,6 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
           { label: 'Remaining', value: fmtCur(balanceSummary?.remaining_amount || 0), meta: 'to settle', tone: Number(balanceSummary?.remaining_amount || 0) > 0 ? 'red' : 'green' },
         ],
       }),
-      landscape: true,
       body: `
         ${renderSectionBand('Member Contribution Timeline', societyPeriodRange(detail))}
         <div class="table-card">
@@ -1347,7 +1289,6 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
           { label: 'Net Balance', value: fmtCur(detail?.totals?.overall_balance || 0), meta: Number(detail?.totals?.overall_balance || 0) >= 0 ? 'surplus' : 'deficit', tone: 'blue' },
         ],
       }),
-      landscape: true,
       body: `
         ${renderSectionBand('Contribution Matrix', periodLabel)}
         <div class="months-note">Months shown: ${escapeHtml(matrixMonths.map((monthKey) => monthLabel(monthKey, true)).join(', ') || 'No months selected')}</div>
@@ -1383,7 +1324,6 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
           { label: 'Net Bank Balance', value: fmtCur(detail?.totals?.overall_balance || 0), meta: 'till today', tone: Number(detail?.totals?.overall_balance || 0) >= 0 ? 'blue' : 'red' },
         ],
       }),
-      landscape: true,
       body: `
         ${renderSectionBand('All Expenses', subtitle)}
         <div class="table-card">
@@ -1470,8 +1410,9 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
     if (!preset) throw new Error('Map layout is not configured for this society.');
     const units = sharedBuildMapUnits(society);
     const cards = statCardsData(detail, 'month');
-    const mapWidth = 760;
-    const mapHeight = 658;
+    // Portrait A4: the map spans the page width under a row of stats.
+    const mapWidth = 728;
+    const mapHeight = 700;
     const scale = Math.min(mapWidth / Number(preset.width || 900), mapHeight / Number(preset.height || 780));
     const roadsHtml = (preset.roads || []).map((road) => {
       const style = [
@@ -1531,51 +1472,55 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
         <head>
           <meta charset="utf-8" />
           <style>
-            @page { size: A4 landscape; margin: 7mm; }
-            * { box-sizing: border-box; }
-            body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #173228; background: #f7f4ea; }
-            .sheet { width: 100%; min-height: 100%; border: 1px solid #dccfb2; border-radius: 16px; background: #f5f0e3; padding: 14px; overflow: hidden; }
-            .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
-            .title { font-size: 28px; font-weight: 900; color: #115839; line-height: 1.05; }
-            .meta { margin-top: 6px; color: #5f7b6f; font-size: 13px; font-weight: 700; }
-            .legend { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-            .legend-item { display: flex; align-items: center; gap: 6px; color: #4f675d; font-size: 12px; font-weight: 700; }
-            .legend-chip { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #4d6d5d; display: inline-block; }
+            ${pdfThemeVars()}
+            @page { size: A4 portrait; margin: 8mm; }
+            * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            body { margin: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; color: var(--text); background: #fff; }
+            .sheet { width: 100%; }
+            .header { background: linear-gradient(120deg, var(--ink), var(--ink2)); color: var(--on-ink); border: 1px solid var(--ink-line); border-radius: 12px; padding: 13px 16px; margin-bottom: 9px; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; }
+            .eyebrow { font-size: 8px; letter-spacing: .16em; text-transform: uppercase; color: var(--brand); font-weight: 800; }
+            .title { font-size: 19px; font-weight: 800; color: var(--on-ink); line-height: 1.15; margin-top: 5px; }
+            .meta { margin-top: 3px; color: var(--on-ink2); font-size: 10px; }
+            .legend { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; background: #fff; border-radius: 999px; padding: 5px 11px; }
+            .legend-item { display: flex; align-items: center; gap: 5px; color: #334155; font-size: 9px; font-weight: 700; }
+            .layout { display: block; }
+            .stats-panel { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin-bottom: 10px; }
+            .map-stat { background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 9px; padding: 8px 10px; }
+            .map-stat.green { border-left-color: var(--good); }
+            .map-stat.red { border-left-color: var(--bad); }
+            .map-stat.blue { border-left-color: var(--info); }
+            .map-stat.neutral { border-left-color: #94A3B8; }
+            .map-stat-label { color: var(--muted); font-size: 7.5px; line-height: 1.25; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; }
+            .map-stat-value { margin-top: 3px; font-size: 13px; line-height: 1.15; font-weight: 800; color: var(--text); overflow-wrap: anywhere; }
+            .map-stat.green .map-stat-value { color: var(--good); }
+            .map-stat.red .map-stat-value { color: var(--bad); }
+            .map-stat.blue .map-stat-value { color: var(--info); }
+            .map-stat.neutral .map-stat-value { color: #475569; }
+          </style>
+          <style data-pdf-keep>
+            .legend-chip { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #4d6d5d; display: inline-block; }
             .legend-chip.paid { background: #a9ca8f; border-color: #4f7b56; }
             .legend-chip.unpaid { background: #e7a192; border-color: #b56454; }
             .legend-chip.blank { background: repeating-linear-gradient(-45deg, #fffef8, #fffef8 5px, #e5d8b9 5px, #e5d8b9 8px); border-color: #b59d6d; }
-            .layout { display: flex; gap: 12px; align-items: stretch; }
-            .stats-panel { width: 224px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
-            .map-stat { background: #fffdf8; border-radius: 18px; border: 1px solid #deceb0; padding: 14px; min-height: 102px; }
-            .map-stat.neutral { grid-column: 1 / -1; min-height: 92px; }
-            .map-stat.green { box-shadow: inset 0 4px 0 #2f8456; }
-            .map-stat.red { box-shadow: inset 0 4px 0 #cb5a4f; }
-            .map-stat.blue { box-shadow: inset 0 4px 0 #4060b5; }
-            .map-stat.neutral { box-shadow: inset 0 4px 0 #6e6e6e; }
-            .map-stat-label { color: #869990; font-size: 11px; line-height: 1.25; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; }
-            .map-stat-value { margin-top: 16px; font-size: 25px; line-height: 1.05; font-weight: 900; color: #173228; }
-            .map-stat.green .map-stat-value { color: #2f8456; }
-            .map-stat.red .map-stat-value { color: #cb5a4f; }
-            .map-stat.blue .map-stat-value { color: #4060b5; }
-            .map-stat.neutral .map-stat-value { color: #4d5960; }
-            .map-panel { position: relative; flex: 1; min-height: ${mapHeight}px; border-radius: 16px; background: #f5f0e3; overflow: hidden; }
+            .map-panel { position: relative; width: ${Math.ceil(Number(preset.width || 900) * scale)}px; height: ${Math.ceil(Number(preset.height || 780) * scale)}px; margin: 0 auto; border-radius: 12px; background: #f5f0e3; border: 1px solid #e3d8bf; overflow: hidden; }
             .map-road, .map-park, .plot { position: absolute; display: flex; align-items: center; justify-content: center; text-align: center; }
-            .map-road { background: #e9ddc6; border: 1px solid #d0c0a1; color: #997947; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+            .map-road { background: #e9ddc6; border: 1px solid #d0c0a1; color: #997947; font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
             .map-road.vertical span, .map-park span { transform: rotate(-90deg); white-space: nowrap; }
-            .map-park { background: #b9d3a1; border: 1px solid #5d8157; color: #466445; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-            .plot { border: 1px solid #4f6e5f; background: #fffdf8; color: #23463d; flex-direction: column; padding: 2px; }
+            .map-park { background: #b9d3a1; border: 1px solid #5d8157; color: #466445; font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+            .plot { border: 1px solid #4f6e5f; background: #fffdf8; color: #23463d; flex-direction: column; padding: 1px; }
             .plot.paid { background: #a9ca8f; }
             .plot.unpaid { background: #e7a192; }
             .plot.blank { background: repeating-linear-gradient(-45deg, #fffef8, #fffef8 5px, #eadfca 5px, #eadfca 8px); }
-            .plot.shop { font-size: 8px; }
-            .plot-label { font-size: 10px; line-height: 1.1; font-weight: 900; }
-            .plot-floor { font-size: 7px; line-height: 1; margin-top: 2px; font-weight: 800; }
+            .plot.shop { font-size: 7px; }
+            .plot-label { font-size: 9px; line-height: 1.1; font-weight: 900; }
+            .plot-floor { font-size: 6.5px; line-height: 1; margin-top: 1px; font-weight: 800; }
           </style>
         </head>
         <body>
           <div class="sheet">
             <div class="header">
               <div>
+                <div class="eyebrow">Society Map · Expense Lite AI</div>
                 <div class="title">${escapeHtml(`${society.name || 'Society'} Map`)}</div>
                 <div class="meta">${escapeHtml(subtitle)}</div>
               </div>

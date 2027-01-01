@@ -92,10 +92,11 @@ test('large trips continue across tables with the focus and totals repeated', ()
   });
 });
 
-test('shared mobile PDF renders grouped headers, bold focus values, and landscape pages', () => {
+test('shared mobile PDF renders grouped headers, bold focus values, and portrait pages', () => {
   const html = buildStructuredPdfHtml({ title: 'Trip', landscape: true, tables: build(web) });
   assert.match(html, /colspan="2" rowspan="1">Other Members/);
-  assert.match(html, /font-weight:700;text-align:right;[^>]*>\s*-100/);
-  assert.match(html, /size: A4 landscape/);
+  assert.match(html, /<td class="num strong">-100<\/td>/);
+  assert.match(html, /size: A4 portrait/);
+  assert.doesNotMatch(html, /A4 landscape/);
   assert.doesNotMatch(html, /Each Split/);
 });

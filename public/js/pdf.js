@@ -1134,7 +1134,7 @@ async function renderSharedPdfHtmlIntoWindow(previewWin, payload, windowTitle = 
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, theme: window.AppTheme?.current || undefined }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data?.error || !String(data?.html || '').trim()) {
@@ -1180,6 +1180,7 @@ async function renderSharedPdfFileWindow(payload, windowTitle = 'PDF Preview', f
         template: payload?.template,
         payload: payload?.payload,
         file_name: fileNameBase,
+        theme: window.AppTheme?.current || undefined,
       }),
     });
     const data = await response.json().catch(() => ({}));
