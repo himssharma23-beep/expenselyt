@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { THEMES, mapValue, roleForProperty } = require('../public/js/theme-colors');
+const { THEMES, mapValue, mapIconValue, roleForProperty } = require('../public/js/theme-colors');
 
 const ROOT = path.join(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'public', 'css', 'themes');
@@ -123,6 +123,10 @@ function collectVars(nodes) {
   }
 }
 const VAR_RE = /var\((--[\w-]+)\)/g;
+// var(--x) written out as its Forest colour, so an icon rule can recolour it like a literal.
+function forestVars(value) {
+  return value.replace(/var\((--[\w-]+)\)/g, (m, name) => VARS.get(name) || m);
+}
 function resolveVars(value, theme, role) {
   if (role === 'auto' || role === 'shadow' || !VAR_RE.test(value)) return value;
   VAR_RE.lastIndex = 0;
@@ -145,7 +149,24 @@ function resolveVars(value, theme, role) {
 // beat an untouched state rule.
 const PAINT = /^(color|background(-color|-image)?|border(-(top|right|bottom|left|block|inline)(-(start|end))?)?(-color)?|outline(-color)?|fill|stroke|box-shadow|text-shadow|caret-color|text-decoration(-color)?|column-rule(-color)?|accent-color|stop-color|-webkit-text-fill-color|-webkit-tap-highlight-color)$/i;
 
-function themeDecls(body, theme) {
+// Icon rules: the last part of every selector in the list names an icon (.trip-ledger-stat-icon,
+// .dsh-qa-i, .skd-mh-ic…). Bare <i> and <svg> are left out: the app also uses them for bars and legend dots. Their decorative colours take the theme's icon colour (mapIconColor).
+// Toasts, confirms and warnings keep their signal colours.
+const ICON_CLASS = /(^|[-_])(ic|ico|icon|icons|i|ti|ticon|glyph|emoji|avatar-ic)$|^(ic|icon|ico)([-_]|$)/i;
+const ICON_SKIP = /toast|confirm|warn|alert|overdue|error|danger|\bdel\b|-del\b|is-red|badge/i;
+function isIconSelector(sel) {
+  const parts = splitTop(sel, ',').map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  return parts.every((p) => {
+    if (ICON_SKIP.test(p)) return false;
+    const last = p.split(/[\s>+~]+/).filter(Boolean).pop() || '';
+    const base = last.replace(/::?[\w-]+(\([^)]*\))?/g, '');
+    const classes = (base.match(/\.[\w-]+/g) || []).map((c) => c.slice(1));
+    return classes.some((c) => ICON_CLASS.test(c));
+  });
+}
+
+function themeDecls(body, theme, icon = false) {
   const out = [];
   let changed = false;
   for (const raw of splitTop(body, ';')) {
@@ -159,7 +180,8 @@ function themeDecls(body, theme) {
     const important = /!important\s*$/i.test(value);
     if (important) value = value.replace(/\s*!important\s*$/i, '');
     const role = roleForProperty(prop);
-    const next = custom ? mapValue(value, theme, role) : mapValue(resolveVars(value, theme, role), theme, role);
+    const iconed = icon && !custom && role !== 'shadow' && role !== 'auto' ? mapIconValue(forestVars(value), theme, role === 'fg' ? 'fg' : 'bg') : value;
+    const next = custom ? mapValue(value, theme, role) : mapValue(resolveVars(iconed, theme, role), theme, role);
     if (next !== value) changed = true;
     out.push(`${prop}: ${next}${important ? ' !important' : ''}`);
   }
@@ -170,7 +192,7 @@ function emit(nodes, theme, indent = '') {
   let css = '';
   for (const n of nodes) {
     if (n.type === 'rule') {
-      const decls = themeDecls(n.body, theme);
+      const decls = themeDecls(n.body, theme, isIconSelector(n.selector));
       if (decls.length) css += `${indent}${scopeSelector(n.selector, theme).replace(/\n/g, '\n' + indent)} { ${decls.join('; ')}; }\n`;
     } else {
       const inner = emit(n.children, theme, indent + '  ');
@@ -228,12 +250,42 @@ function build(theme) {
   return css + (EXTRA[theme] || '');
 }
 
+// Browser-tab logo for each theme: public/favicons/<theme>.svg, made from public/favicon.svg (Forest).
+// The tile and the six bars take the theme's colours; the gold arrow and coin stay, they are the mark.
+const FAVICON = path.join(ROOT, 'public', 'favicon.svg');
+const FAVICON_DIR = path.join(ROOT, 'public', 'favicons');
+const FAVICON_COLORS = {
+  // [tile light, tile dark, bar top, bar bottom]
+  midnight: ['#1E2733', '#07090C', '#5EEAB0', '#0E9F6E'],
+  ocean: ['#3B6CB5', '#0E2148', '#A5DBFF', '#3D93DB'],
+  plum: ['#6C4DB3', '#22143D', '#DCCBFF', '#9A78E6'],
+  paper: ['#DB6E45', '#7A2E12', '#FFF1E8', '#F5C3A8'],
+  graphite: ['#3C4754', '#12171D', '#6FF0DC', '#14A394'],
+};
+function favicon(theme) {
+  const [tileA, tileB, barTop, barBottom] = FAVICON_COLORS[theme];
+  let svg = fs.readFileSync(FAVICON, 'utf8');
+  svg = svg.replace(/(<linearGradient id="bg"[\s\S]*?<\/linearGradient>)/, (block) => {
+    let i = 0;
+    return block.replace(/stop-color="#[0-9A-Fa-f]{6}"/g, () => `stop-color="${i++ === 0 ? tileA : tileB}"`);
+  });
+  svg = svg.replace(/(<linearGradient id="bar\d"[\s\S]*?<\/linearGradient>)/g, (block) => {
+    let i = 0;
+    return block.replace(/stop-color="#[0-9A-Fa-f]{6}"/g, () => `stop-color="${i++ === 0 ? barTop : barBottom}"`);
+  });
+  return svg;
+}
+
 function main() {
   const check = process.argv.includes('--check');
   fs.mkdirSync(OUT_DIR, { recursive: true });
   let stale = 0;
   for (const t of THEMES) {
     if (t.id === 'forest') continue;
+    const icon = path.join(FAVICON_DIR, `${t.id}.svg`);
+    const iconSvg = favicon(t.id);
+    if (check) { if (!fs.existsSync(icon) || fs.readFileSync(icon, 'utf8') !== iconSvg) { stale++; console.error(`out of date: ${path.relative(ROOT, icon)}`); } }
+    else { fs.mkdirSync(FAVICON_DIR, { recursive: true }); fs.writeFileSync(icon, iconSvg); }
     const file = path.join(OUT_DIR, `${t.id}.css`);
     const css = build(t.id);
     const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
@@ -245,4 +297,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { build, parse, stripComments, scopeSelector, themeDecls, appStylesheets };
+module.exports = { favicon, build, parse, stripComments, scopeSelector, themeDecls, appStylesheets, isIconSelector };

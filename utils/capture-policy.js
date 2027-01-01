@@ -46,8 +46,17 @@ function parseText(raw, receivedAt) {
   const amount = match ? Number(match[1].replace(/,/g, '')) : 0;
   const iso = text.match(/\b(20\d{2})[-/](\d{2})[-/](\d{2})\b/);
   const dmy = text.match(/\b(\d{2})[-/](\d{2})[-/](20\d{2})\b/);
-  const date = iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : dmy ? `${dmy[3]}-${dmy[2]}-${dmy[1]}` : '';
-  const merchant = text.match(/\b(?:at|paid to|sent to|merchant[: ]+)\s*([^.;\n]{2,80})/i)?.[1]?.split(/\s+(?:on|using|via|from|ref|available)\b/i)[0]?.trim() || '';
+  // Bank alerts also write 01-01-27 and 01 Jan 2027 / 01-Jan-27.
+  const dmyShort = !iso && !dmy ? text.match(/\b(\d{2})[-/](\d{2})[-/](\d{2})\b/) : null;
+  const MONTHS = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+  const named = !iso && !dmy && !dmyShort ? text.match(/\b(\d{1,2})[-\s](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\s,]+(20\d{2}|\d{2})\b/i) : null;
+  const date = iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : dmy ? `${dmy[3]}-${dmy[2]}-${dmy[1]}`
+    : dmyShort ? `20${dmyShort[3]}-${dmyShort[2]}-${dmyShort[1]}`
+    : named ? `${named[3].length === 2 ? '20' + named[3] : named[3]}-${MONTHS[named[2].toLowerCase()]}-${named[1].padStart(2, '0')}` : '';
+  // UPI alerts name the payee by VPA ("to VPA swiggy@icici", "trf to ZOMATO"): use the name part.
+  const vpa = text.match(/\b(?:to|towards)\s+(?:VPA|UPI(?:\s*ID)?)[:\s]+([a-z0-9._-]{2,60})@[a-z0-9.-]+/i)?.[1];
+  const vpaName = vpa ? vpa.replace(/[._-]+/g, ' ').replace(/\d+/g, '').trim().replace(/\b\w/g, (c) => c.toUpperCase()) : '';
+  const merchant = text.match(/\b(?:at|paid to|sent to|trf to|transferred to|merchant[: ]+)\s*([^.;\n]{2,80})/i)?.[1]?.split(/\s+(?:on|using|via|from|ref|available)\b/i)[0]?.trim() || vpaName || '';
   // Retain references for deduplication without exposing them in the text sent to AI.
   const reference = String(raw || '').match(/\b(?:UTR|RRN|ref(?:erence)?|txn(?:\s*id)?|transaction\s*id)\s*[:#.-]?\s*([a-z0-9-]{6,40})\b/i)?.[1] || '';
   const last4 = text.match(/(?:xx|\*\*|ending\s*)(\d{4})/i)?.[1] || '';

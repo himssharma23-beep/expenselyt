@@ -7,7 +7,7 @@
   const T = window.ThemeColors;
   if (!T) return;
   const KEY = 'em.theme';
-  const CSS_VERSION = '20261231t1';
+  const CSS_VERSION = '20270101i1';
   const META_COLOR = { forest: '#145A3C', midnight: '#0B0F14', ocean: '#1E3A6E', plum: '#3F2A6B', paper: '#FFFFFF', graphite: '#1F2630' };
 
   let saved = 'forest';
@@ -21,25 +21,53 @@
     document.write(`<link rel="stylesheet" id="themeCss" href="/css/themes/${theme}.css?v=${CSS_VERSION}">`);
   }
 
+  // The theme-color bar and the browser-tab logo (public/favicons/<theme>.svg, built by build-themes.js).
   function setMeta() {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', META_COLOR[theme] || META_COLOR.forest);
+    const href = theme === 'forest' ? '/favicon.svg' : `/favicons/${theme}.svg?v=${CSS_VERSION}`;
+    document.querySelectorAll('link[rel~="icon"]').forEach((link) => { if (link.getAttribute('href') !== href) link.setAttribute('href', href); });
+    // The logo shown in the page (top bar, menu) too.
+    document.querySelectorAll('img[src="/favicon.svg"], img[data-theme-logo]').forEach((img) => { img.setAttribute('data-theme-logo', '1'); if (img.getAttribute('src') !== href) img.setAttribute('src', href); });
   }
   setMeta();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setMeta);
 
   // ── inline colours ──────────────────────────────────────────────────────
   const written = new WeakMap();
   const HAS_COLOR = /#[0-9a-fA-F]{3,8}\b|rgba?\(/;
 
-  function mapStyle(styleText) {
+  function mapStyle(styleText, icon) {
     return styleText.split(';').map((part) => {
       const idx = part.indexOf(':');
       if (idx < 0) return part;
       const prop = part.slice(0, idx);
       const value = part.slice(idx + 1);
       if (!HAS_COLOR.test(value) || /url\(/i.test(value)) return part;
-      return prop + ':' + T.mapValue(value, theme, T.roleForProperty(prop.trim()));
+      const role = T.roleForProperty(prop.trim());
+      if (icon && role !== 'shadow' && role !== 'auto') return prop + ':' + T.mapValue(T.mapIconValue(value, theme, role === 'fg' ? 'fg' : 'bg'), theme, role);
+      return prop + ':' + T.mapValue(value, theme, role);
     }).join(';');
+  }
+
+  // Icons (class names like .ntf-ic, .dsh-qa-i, .x-icon) take the theme's icon colour, as in the theme
+  // stylesheets. Category and habit icons keep the colour the user picked; signal icons keep theirs.
+  const ICON_CLASS = /(^|[-_])(ic|ico|icon|icons|i|ti|ticon|glyph|emoji)$|^(ic|icon|ico)([-_]|$)/i;
+  const ICON_SKIP = /toast|confirm|warn|alert|overdue|error|danger|cat|ctx-|rpx-|skd-mh|habit|badge|swatch|color/i;
+  function iconClass(node) {
+    if (!node || !node.classList) return false;
+    let hit = false;
+    for (const c of node.classList) { if (ICON_SKIP.test(c)) return false; if (ICON_CLASS.test(c)) hit = true; }
+    return hit;
+  }
+  function isIcon(el) {
+    if (iconClass(el)) return true;
+    // SVG paint inside an icon element.
+    if (el.namespaceURI === 'http://www.w3.org/2000/svg') {
+      const svg = el.ownerSVGElement || el;
+      return iconClass(svg) || iconClass(svg.parentElement);
+    }
+    return false;
   }
 
   function remapEl(el) {
@@ -47,7 +75,7 @@
     if (el.closest && el.closest('[data-theme-keep]')) return; // previews that must show their real colours
     const style = el.getAttribute('style');
     if (style && HAS_COLOR.test(style) && written.get(el) !== style) {
-      const next = mapStyle(style);
+      const next = mapStyle(style, isIcon(el));
       written.set(el, next);
       if (next !== style) el.setAttribute('style', next);
     }
@@ -55,7 +83,8 @@
       for (const attr of ['fill', 'stroke', 'stop-color']) {
         const v = el.getAttribute(attr);
         if (v && HAS_COLOR.test(v) && el.getAttribute('data-tc-' + attr) !== v) {
-          const next = T.mapValue(v, theme, attr === 'stop-color' ? 'bg' : 'fg');
+          const role = attr === 'stop-color' ? 'bg' : 'fg';
+          const next = isIcon(el) ? T.mapValue(T.mapIconValue(v, theme, role), theme, role) : T.mapValue(v, theme, role);
           el.setAttribute('data-tc-' + attr, next);
           if (next !== v) el.setAttribute(attr, next);
         }

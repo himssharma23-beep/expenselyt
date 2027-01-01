@@ -39,4 +39,18 @@ async function setUserTheme(userId, theme) {
   return value;
 }
 
-module.exports = { getUserTheme, setUserTheme, ensureTable };
+// Theme of the account that owns an email address (for emails). Forest when there is no such account.
+async function getUserThemeByEmail(email) {
+  const value = String(email || '').trim();
+  if (!value || value.includes(',')) return DEFAULT_THEME;
+  await ensureTable();
+  const { rows } = await query(
+    `SELECT p.theme FROM users u JOIN user_ui_prefs p ON p.user_id = u.id
+      WHERE lower(u.email) = lower($1) AND u.deleted_at IS NULL
+      ORDER BY u.id LIMIT 1`,
+    [value]
+  );
+  return normalizeTheme(rows[0]?.theme || DEFAULT_THEME);
+}
+
+module.exports = { getUserTheme, getUserThemeByEmail, setUserTheme, ensureTable };

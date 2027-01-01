@@ -151,7 +151,8 @@
     if (p) {
       const hsl = toHsl(p);
       const original = format(p, 1).toLowerCase();
-      const next = theme === 'midnight' ? mapDark(hsl, role, p.a) : mapLight(hsl, SPEC[theme], original);
+      // Brand marks (WhatsApp, Google…) keep their own colours in every theme.
+      const next = BRAND_KEEP.has(original) ? hsl : theme === 'midnight' ? mapDark(hsl, role, p.a) : mapLight(hsl, SPEC[theme], original);
       out = next === hsl ? input : format(fromHsl(next.h, next.s, next.l), p.a, p.hex);
     }
     if (cache.size > 20000) cache.clear();
@@ -168,6 +169,65 @@
   function mapValue(value, themeId, role = 'auto') {
     if (normalizeTheme(themeId) === 'forest' || !value) return value;
     return String(value).replace(COLOR_RE, (m) => mapColor(m, themeId, role));
+  }
+
+  // Icons. In every theme but Forest, decorative icon colours (the blue, purple, amber, pink… of menu and
+  // stat tiles) take the theme's icon colour, so icons follow the theme. role 'fg' is the glyph, 'bg' its
+  // tile. Colours with a meaning keep it: red (delete, danger, overdue), the money-in greens, and brand
+  // marks (WhatsApp, Google). Greys, greens and gold go through mapColor as everywhere else.
+  const ICON = {
+    ocean: { h: 216, s: 72 },
+    plum: { h: 262, s: 60 },
+    paper: { h: 16, s: 68 },
+    graphite: { h: 176, s: 70 },
+    midnight: { h: 158, s: 64 },
+  };
+  const BRAND_KEEP = new Set(['#25d366', '#1da851', '#128c7e', '#075e54', '#db4437', '#4285f4', '#ea4335', '#fbbc05', '#34a853', '#1877f2', '#e1306c']);
+  const luminance = ({ r, g, b }) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const iconCache = new Map();
+  function mapIconColor(input, themeId, role = 'fg') {
+    const theme = normalizeTheme(themeId);
+    if (theme === 'forest' || input == null) return input;
+    const key = theme + '|' + role + '|' + input;
+    if (iconCache.has(key)) return iconCache.get(key);
+    const done = produced.get(theme);
+    let out = input;
+    const p = parse(input);
+    if (p && !(done && done.has(String(input).toUpperCase()))) {
+      const c = toHsl(p);
+      const original = format(p, 1).toLowerCase();
+      const meaningful = BRAND_KEEP.has(original) || SEMANTIC_GREEN.has(original) || ((c.h <= 14 || c.h >= 338) && c.s >= 30);
+      const decorative = !meaningful && c.s >= 20 && c.l > 6 && c.l < 98 && !isGreen(c) && !isGold(c) && p.a >= 0.5;
+      if (BRAND_KEEP.has(original)) out = input;
+      else if (!decorative) out = mapColor(input, theme, role);
+      else {
+        const t = ICON[theme];
+        let next;
+        if (theme === 'midnight') {
+          if (role === 'bg') next = c.l >= 78 ? { h: t.h, s: 34, l: 17 } : { h: t.h, s: Math.min(c.s, t.s), l: Math.min(c.l, 40) };
+          else next = { h: t.h, s: Math.min(c.s, t.s + 6), l: Math.max(c.l, 64) };
+        } else {
+          next = { h: t.h, s: Math.min(c.s, c.l >= 85 ? 60 : t.s), l: c.l };
+          // A glyph stays readable on a white or pale tile: teal and sky hues are brighter than blue at
+          // the same lightness, so darken until the contrast with white is at least 3.5:1.
+          if (role === 'fg') while (next.l > 10 && luminance(fromHsl(next.h, next.s, next.l)) > 0.25) next.l -= 2;
+        }
+        out = format(fromHsl(next.h, next.s, next.l), p.a, p.hex);
+        if (!produced.has(theme)) produced.set(theme, new Set());
+        produced.get(theme).add(String(out).toUpperCase());
+      }
+    }
+    if (iconCache.size > 5000) iconCache.clear();
+    iconCache.set(key, out);
+    return out;
+  }
+  const ICON_COLOR_RE = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g;
+  function mapIconValue(value, themeId, role = 'fg') {
+    if (normalizeTheme(themeId) === 'forest' || !value) return value;
+    return String(value).replace(ICON_COLOR_RE, (m) => mapIconColor(m, themeId, role));
   }
 
   // What a CSS property (or React Native style key) paints.
@@ -189,5 +249,5 @@
     return 'auto';
   }
 
-  return { THEMES, DEFAULT_THEME, IDS, normalizeTheme, mapColor, mapValue, roleForProperty, parse };
+  return { THEMES, DEFAULT_THEME, IDS, normalizeTheme, mapColor, mapValue, mapIconColor, mapIconValue, roleForProperty, parse };
 });

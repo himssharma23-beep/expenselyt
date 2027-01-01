@@ -220,3 +220,26 @@ test('HTTP routes enforce session, administrator, token and owner boundaries', a
     });
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('bank alert emails: HTML read as text, UPI payee names and short dates parsed', () => {
+  const { htmlText, gmailBody } = require('../utils/capture-email');
+  const { parseText } = require('../utils/capture-policy');
+  const html = '<html><head><style>.x{color:red}</style></head><body><table><tr><td>Dear Customer,</td></tr><tr><td>Rs.&nbsp;1,250.00 has been debited from account **1234 to VPA swiggy@icici on 01-01-27.</td></tr></table></body></html>';
+  const text = htmlText(html);
+  assert.equal(text, 'Dear Customer,\nRs. 1,250.00 has been debited from account **1234 to VPA swiggy@icici on 01-01-27.');
+  const b64 = (v) => Buffer.from(v).toString('base64url');
+  assert.equal(gmailBody({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: b64(html) } }, { mimeType: 'text/plain', body: { data: b64('plain') } }] }), 'plain');
+  const upi = parseText(text);
+  assert.equal(upi.merchant, 'Swiggy');
+  assert.equal(upi.amount, 1250);
+  assert.equal(upi.purchase_date, '2027-01-01');
+  assert.equal(parseText('INR 2,499.00 spent on card xx4321 at AMAZON on 1 Jan 2027').purchase_date, '2027-01-01');
+  assert.equal(parseText('Rs.99 debited on 05-Dec-26 at NETFLIX').purchase_date, '2026-12-05');
+});
+
+test('email sign-in return page is readable on success and failure', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../routes/transaction-capture.js'), 'utf8');
+  assert.match(src, /function resultPage\(ok, message\)/);
+  assert.match(src, /req\.query\.error === 'access_denied'/);
+  assert.match(src, /Open Expense Lite AI/);
+});

@@ -74,11 +74,33 @@ async function callback(method, state, code) {
       [row.user_id, method, profile.emailAddress || profile.mail || profile.userPrincipalName, encrypt({ refresh_token: tokens.refresh_token, senders: saved.senders })]);
   });
 }
+// Most bank alerts are HTML-only: drop head, styles and scripts, keep line breaks, decode entities.
+function htmlText(html) {
+  const named = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rupee: '₹', middot: '·' };
+  return String(html || '')
+    .replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d|table)>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d)))
+    .replace(/&([a-z]+);/gi, (m, n) => named[n.toLowerCase()] ?? m)
+    .replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
 function gmailBody(part) {
   if (part.mimeType === 'text/plain' && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString('utf8');
-  const children = (part.parts || []).map(gmailBody).filter(Boolean);
+  // multipart/alternative: the plain-text copy when there is one, else the HTML copy as text.
+  const parts = part.parts || [];
+  if (/^multipart\/alternative/i.test(part.mimeType || '')) {
+    const plain = parts.find((p) => p.mimeType === 'text/plain' && p.body?.data);
+    if (plain) return gmailBody(plain);
+  }
+  const children = parts.map(gmailBody).filter(Boolean);
   if (children.length) return children.join('\n');
-  return part.body?.data ? Buffer.from(part.body.data, 'base64url').toString('utf8').replace(/<[^>]+>/g,' ') : '';
+  return part.body?.data ? htmlText(Buffer.from(part.body.data, 'base64url').toString('utf8')) : '';
 }
 const syncing = new Set();
 async function sync(userId, method, service) {
@@ -149,4 +171,4 @@ function startWorker(service) {
   }, 120000);
   timer.unref();
 }
-module.exports = { start, callback, sync, startWorker, config, encrypt, decrypt, gmailBody };
+module.exports = { start, callback, sync, startWorker, config, encrypt, decrypt, gmailBody, htmlText };

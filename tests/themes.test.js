@@ -117,3 +117,46 @@ test('server stores the theme per user and returns it with /api/auth/me', () => 
   assert.match(db, /if \(!IDS\.includes\(value\)\)/);
   assert.match(fs.readFileSync(path.join(root, 'db/schema.postgres.sql'), 'utf8'), /CREATE TABLE IF NOT EXISTS user_ui_prefs/);
 });
+
+test('icons take the theme colour; red, money-in green and brand marks keep theirs', () => {
+  const hue = (hex) => {
+    const p = T.parse(hex); const r = p.r / 255, g = p.g / 255, b = p.b / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  assert.equal(T.mapIconColor('#2F55B5', 'forest'), '#2F55B5');
+  for (const [theme, want] of [['ocean', 216], ['plum', 262], ['paper', 16], ['graphite', 176], ['midnight', 158]]) {
+    for (const c of ['#2F55B5', '#8E5BA8', '#B7791F']) assert.ok(Math.abs(hue(T.mapIconColor(c, theme, 'fg')) - want) < 4, `${c} in ${theme}`);
+    assert.ok(Math.abs(hue(T.mapIconColor('#E8EEFB', theme, 'bg')) - want) < 6, `tile in ${theme}`);
+    for (const keep of ['#1DA851', '#25D366', '#DB4437']) {
+      assert.equal(T.mapIconColor(keep, theme), keep);
+      assert.equal(T.mapColor(keep, theme, 'fg'), keep);
+    }
+    assert.equal(T.mapIconColor('#16A34A', theme), T.mapColor('#16A34A', theme, 'fg'));
+  }
+  assert.equal(T.mapIconColor('#B42318', 'ocean'), '#B42318');
+  assert.equal(T.mapColor('#2F55B5', 'ocean', 'fg'), '#2F55B5'); // plain (non-icon) blue text is unchanged
+});
+
+test('theme stylesheets recolour icon rules only; each theme has its own tab logo', () => {
+  const { isIconSelector, favicon } = require('../scripts/build-themes.js');
+  assert.ok(isIconSelector('.trip-ledger-stat-blue .trip-ledger-stat-icon'));
+  assert.ok(isIconSelector('.dsh-kpi.is-b .dsh-ti'));
+  assert.ok(!isIconSelector('.cc-bar i.cc-warm'));
+  assert.ok(!isIconSelector('.toast-warning .toast-icon'));
+  assert.ok(!isIconSelector('.tenant-profile-metric.accent-blue'));
+  const ocean = fs.readFileSync(path.join(root, 'public/css/themes/ocean.css'), 'utf8');
+  assert.match(ocean, /\.trip-ledger-stat-amber \.trip-ledger-stat-icon \{ background: #E1EAF7; color: #1E5DBB; \}/);
+  for (const t of T.THEMES.filter((x) => x.id !== 'forest')) {
+    const file = path.join(root, 'public/favicons', `${t.id}.svg`);
+    assert.equal(fs.readFileSync(file, 'utf8'), favicon(t.id));
+    assert.doesNotMatch(favicon(t.id), /#3F8451|#44CF72/);
+    assert.match(favicon(t.id), /#FFD56B/); // the gold arrow stays
+  }
+  const runtime = fs.readFileSync(path.join(root, 'public/js/theme-runtime.js'), 'utf8');
+  assert.match(runtime, /\/favicons\/\$\{theme\}\.svg/);
+  assert.match(runtime, /link\[rel~="icon"\]/);
+  assert.match(runtime, /T\.mapIconValue\(value, theme/);
+});

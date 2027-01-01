@@ -28,10 +28,27 @@ module.exports = function captureRouter(dependencies) {
     await db.assertMethod(rows[0].user_id, method);
     return rows[0].user_id;
   }
-  router.get('/email/callback/:method', wrap(async (req,res) => {
-    await email.callback(req.params.method, req.query.state, req.query.code);
-    res.type('html').send('<!doctype html><meta name="viewport" content="width=device-width"><title>Email connected</title><h1>Email connected</h1><p>Return to Expense Lite AI and sync your transaction emails.</p>');
-  }));
+  // Where Google / Microsoft send the user back after sign-in (in the browser, also when started from the
+  // phone app). Success and failure both get a readable page with a way back into the app.
+  function resultPage(ok, message) {
+    const esc = v => String(v || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const title = ok ? 'Email connected' : 'Email not connected';
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#EEF3F0;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#18241E}
+.c{max-width:420px;margin:24px;background:#fff;border:1px solid #DDE7E1;border-radius:18px;padding:28px;text-align:center;box-shadow:0 10px 30px rgba(21,71,47,.08)}
+.i{width:54px;height:54px;border-radius:50%;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#fff;background:${ok ? '#15803D' : '#C2410C'}}
+h1{font-size:21px;margin:0 0 8px}p{margin:0 0 18px;color:#5B6B62;line-height:1.55;font-size:14px}a{display:inline-block;background:#1B5E3F;color:#fff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:11px;font-size:14px}</style></head>
+<body><div class="c"><div class="i">${ok ? '&#10003;' : '!'}</div><h1>${title}</h1><p>${esc(message)}</p><a href="/">Open Expense Lite AI</a></div></body></html>`;
+  }
+  router.get('/email/callback/:method', async (req,res) => {
+    try {
+      if (req.query.error) throw Object.assign(new Error(req.query.error === 'access_denied' ? 'Access was not allowed. Start again and tick the box that lets Expense Lite AI read your emails.' : 'Sign-in was cancelled. Start again from Smart Capture.'), { statusCode: 400 });
+      await email.callback(req.params.method, req.query.state, req.query.code);
+      res.type('html').send(resultPage(true, 'Your transaction emails will be checked every few minutes. New payments appear in Smart Capture for review. On the phone, switch back to the app.'));
+    } catch (err) {
+      res.status(err.statusCode && err.statusCode < 500 ? err.statusCode : 502).type('html').send(resultPage(false, err.statusCode && err.statusCode < 600 ? err.message : 'Something went wrong. Please try again.'));
+    }
+  });
   router.post('/shortcut', limit, wrap(async (req,res) => {
     const token = String(req.headers.authorization || '').replace(/^Bearer /i,'');
     const userId = await tokenUser(token, 'ios_shortcut');
@@ -57,20 +74,22 @@ module.exports = function captureRouter(dependencies) {
       { externalId: req.body?.message_id, ai: access.permissions.ai_read && access.preferences.ai_read });
     res.json({ success: true, item });
   }));
+  // Methods that need server keys: false until the keys are set.
+  const configured = () => ({
+    email_gmail: !!(process.env.CAPTURE_GOOGLE_CLIENT_ID && process.env.CAPTURE_GOOGLE_CLIENT_SECRET && process.env.CAPTURE_TOKEN_ENCRYPTION_KEY && process.env.APP_BASE_URL),
+    email_outlook: !!(process.env.CAPTURE_MICROSOFT_CLIENT_ID && process.env.CAPTURE_MICROSOFT_CLIENT_SECRET && process.env.CAPTURE_TOKEN_ENCRYPTION_KEY && process.env.APP_BASE_URL),
+    email_forward: !!(process.env.CAPTURE_INBOUND_DOMAIN && process.env.CAPTURE_INBOUND_WEBHOOK_SECRET?.length >= 32),
+    ai_read: !!process.env.OPENAI_API_KEY,
+  });
   router.use(requireAuth);
   router.get('/access', wrap(async (req,res) => res.json(await require('../utils/capture-availability').readAvailability(req.session.userId))));
   router.get('/methods', wrap(async (req,res) => {
     const access = await db.access(req.session.userId);
     const mailboxes = await db.query('SELECT method,email,last_sync_at,last_error FROM transaction_capture_mailboxes WHERE user_id=$1', [req.session.userId]);
-    res.json({ ...access, methods: METHODS, mailboxes: mailboxes.rows, configured: {
-      email_gmail: !!(process.env.CAPTURE_GOOGLE_CLIENT_ID && process.env.CAPTURE_GOOGLE_CLIENT_SECRET && process.env.CAPTURE_TOKEN_ENCRYPTION_KEY && process.env.APP_BASE_URL),
-      email_outlook: !!(process.env.CAPTURE_MICROSOFT_CLIENT_ID && process.env.CAPTURE_MICROSOFT_CLIENT_SECRET && process.env.CAPTURE_TOKEN_ENCRYPTION_KEY && process.env.APP_BASE_URL),
-      email_forward: !!(process.env.CAPTURE_INBOUND_DOMAIN && process.env.CAPTURE_INBOUND_WEBHOOK_SECRET?.length >= 32),
-      ai_read: !!process.env.OPENAI_API_KEY,
-    } });
+    res.json({ ...access, methods: METHODS, mailboxes: mailboxes.rows, configured: configured() });
   }));
   router.put('/preferences', wrap(async (req,res) => res.json(await db.setPreferences(req.session.userId, req.body?.preferences))));
-  router.get('/admin/users/:id', adminRateLimiter, requireAdmin, wrap(async (req,res) => res.json({ ...(await db.access(req.params.id)), methods: METHODS })));
+  router.get('/admin/users/:id', adminRateLimiter, requireAdmin, wrap(async (req,res) => res.json({ ...(await db.access(req.params.id)), methods: METHODS, configured: configured() })));
   router.put('/admin/users/:id', adminRateLimiter, requireAdmin, wrap(async (req,res) => res.json(await db.setPermissions(req.params.id, req.body?.permissions, req.session.userId))));
   router.get('/items', wrap(async (req,res) => {
     const access = await db.access(req.session.userId);
