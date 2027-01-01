@@ -1025,6 +1025,44 @@ async function getPreviewDataForMonth(userId, month, billingDb = null) {
   };
 }
 
+// Unpaid dues from the month before `month`, for the current month's Planner. These are the real rows
+// (real ids and amounts, so paying them works as usual), flagged as carried. Reads the previous month's
+// payments without generating them, so recurring entries never opened in that month are not carried.
+async function getCarryForwardForMonth(userId, month, billingDb = null) {
+  const [yr, mo] = String(month || '').split('-').map(Number);
+  if (!yr || !mo) return { payments: [], emiDues: [], ccDues: [] };
+  // Only the current month (or later) carries dues in; past months show just their own items.
+  if (month < todayIso().slice(0, 7)) return { payments: [], emiDues: [], ccDues: [] };
+  const prevDate = new Date(yr, mo - 2, 1);
+  const prevMonth = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+  const flag = { is_carry_forward: 1, carry_forward_from: prevMonth };
+
+  const [paymentsR, prevEmi, prevCc] = await Promise.all([
+    query(
+      `SELECT *
+       FROM monthly_payments
+       WHERE user_id = $1 AND month = $2 AND COALESCE(is_skipped, FALSE) = FALSE
+         AND COALESCE(status, 'pending') <> 'paid'
+       ORDER BY due_date ASC, name ASC`,
+      [userId, prevMonth]
+    ),
+    getEmiDuesForMonth(userId, prevMonth),
+    billingDb ? billingDb.getCcDuesForMonth(userId, prevMonth) : [],
+  ]);
+
+  const payments = paymentsR.rows
+    .map((row) => ({ ...row, amount: num(row.amount), paid_amount: num(row.paid_amount), is_skipped: false }))
+    .filter((row) => row.amount - row.paid_amount > 0.005)
+    .map((row) => ({ ...row, ...flag }));
+  const emiDues = prevEmi
+    .filter((item) => (item.emi_status === 'active' || item.emi_status === 'pending') && num(item.paid_amount) < num(item.emi_amount) * 0.999)
+    .map((item) => ({ ...item, ...flag }));
+  const ccDues = (prevCc || [])
+    .filter((cycle) => !['paid', 'closed'].includes(cycle.status) && num(cycle.net_payable) - num(cycle.paid_amount) > 0.005)
+    .map((cycle) => ({ ...cycle, ...flag }));
+  return { payments, emiDues, ccDues };
+}
+
 async function getUserFinancialSummary(userId) {
   const today = todayIso();
   const currentMonth = today.slice(0, 7);
@@ -1127,6 +1165,7 @@ module.exports = {
   importEmiFromExcel,
   getEmiDuesForMonth,
   getPreviewDataForMonth,
+  getCarryForwardForMonth,
   getUserFinancialSummary,
   getExpensesForDate,
 };

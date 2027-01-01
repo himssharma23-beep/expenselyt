@@ -10969,8 +10969,22 @@ router.get('/planner/monthly', (req, res) => {
       Promise.resolve(getOpsDb().getBankAccounts(req.session.userId)),
       Promise.resolve(getBillingDb().getCcDuesForMonth(req.session.userId, month)),
       Promise.resolve(getFinanceDb().getEmiDuesForMonth(req.session.userId, month)),
-    ]).then(([payments, skipped, accounts, ccDues, emiDues]) => {
-      res.json({ payments, skipped, accounts, ccDues, emiDues });
+      Promise.resolve(getFinanceDb().getCarryForwardForMonth(req.session.userId, month, getBillingDb())),
+    ]).then(([payments, skipped, accounts, ccDues, emiDues, carried]) => {
+      // Unpaid dues from last month come first in each list, marked "carried from".
+      const seen = (list) => new Set((list || []).map((row) => String(row.id)));
+      const merge = (carriedRows, rows) => {
+        const ids = seen(rows);
+        return [...(carriedRows || []).filter((row) => !ids.has(String(row.id))), ...(rows || [])];
+      };
+      res.json({
+        payments: merge(carried.payments, payments),
+        skipped,
+        accounts,
+        ccDues: merge(carried.ccDues, ccDues),
+        emiDues: merge(carried.emiDues, emiDues),
+        carryForwardMonth: carried.payments.length || carried.emiDues.length || carried.ccDues.length ? (carried.payments[0] || carried.emiDues[0] || carried.ccDues[0]).carry_forward_from : null,
+      });
     }).catch((err) => { res.status(500).json({ error: err.message }); });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
