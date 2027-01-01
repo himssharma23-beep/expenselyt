@@ -4276,6 +4276,12 @@ html[data-theme="midnight"] .packing-indicator-track i { background: #4c8c63; }
 @media(max-width:600px) {
   html[data-theme="midnight"] .packing-scroll-hint { color: var(--t3); }
 }
+html[data-theme="midnight"] .packing-copy-note { color: var(--t2); }
+html[data-theme="midnight"] .packing-copy-loading { color: var(--t2); }
+html[data-theme="midnight"] .packing-copy-row { border: 1px solid var(--border); background: var(--#1D232A); color: inherit; }
+html[data-theme="midnight"] .packing-copy-row:hover { border-color: #4DCC91; }
+html[data-theme="midnight"] .packing-copy-copy small { color: var(--t2); }
+html[data-theme="midnight"] .packing-copy-go { color: #78D8AC; }
 
 /* own-trips-list.css */
 html[data-theme="midnight"] .own-trips-page { --own-green: #7DD3AD; --own-text: #DEE1E7; --own-muted: #96A2B3; --own-line: #303945; color: var(--own-text); }

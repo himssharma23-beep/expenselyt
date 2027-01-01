@@ -7,7 +7,7 @@
   const T = window.ThemeColors;
   if (!T) return;
   const KEY = 'em.theme';
-  const CSS_VERSION = '20270101i1';
+  const CSS_VERSION = '20270101i2';
   const META_COLOR = { forest: '#145A3C', midnight: '#0B0F14', ocean: '#1E3A6E', plum: '#3F2A6B', paper: '#FFFFFF', graphite: '#1F2630' };
 
   let saved = 'forest';

@@ -13,3 +13,14 @@
 .packing-reminder-fields{display:grid;grid-template-columns:1fr 1fr 1fr 1.5fr;gap:12px;margin:14px 0}.packing-reminder-fields .fl{font-size:11px}.packing-reminder-fields .fi{font-size:12px;padding:9px 10px;min-width:0}.packing-reminder-footer{display:flex;align-items:center;gap:16px;justify-content:space-between}.packing-reminder-footer small{font-size:11px;color:var(--t3);line-height:1.5}.packing-reminder-footer .btn{flex-shrink:0}
 .packing-indicator{display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:600;color:#65776b;background:#f0f4f1;border:1px solid #e4ebe6;padding:4px 8px;border-radius:6px;vertical-align:middle;white-space:nowrap}.packing-indicator.is-ready{color:#2e754c;background:#e9f5ed;border-color:#dbeddf}.packing-indicator-track{width:30px;height:4px;background:#d9e5dd;border-radius:4px;overflow:hidden}.packing-indicator-track i{display:block;height:100%;background:#4c8c63}
 @media(max-width:600px){.packing-panel{padding:15px}.packing-heading{flex-wrap:wrap;gap:9px}.packing-heading-copy{min-width:170px}.packing-status{margin-left:49px;margin-top:-4px}.packing-members{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.packing-member{padding:10px;gap:8px}.packing-ring{width:38px;height:38px}.packing-ring>span{font-size:11px}.packing-member-copy strong{font-size:12px}.packing-member-copy span{font-size:10px}.packing-reminder-fields{grid-template-columns:1fr 1fr}.packing-reminder-footer{align-items:flex-start;flex-direction:column;gap:10px}.packing-scroll-hint{display:block;font-size:10px;color:var(--t3);margin-top:7px;text-align:right}}
+.packing-copy-btn{font-size:12px;padding:10px 14px;white-space:nowrap}
+.packing-copy-note{font-size:12.5px;color:var(--t2);margin:0 0 12px}
+.packing-copy-loading{padding:18px 0;color:var(--t2);font-size:13px}
+.packing-copy-list{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}
+.packing-copy-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--white);cursor:pointer;font:inherit;color:inherit}
+.packing-copy-row:hover{border-color:#1B5E3F}
+.packing-copy-copy{flex:1;min-width:0;display:flex;flex-direction:column}
+.packing-copy-copy strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.packing-copy-copy small{font-size:11px;color:var(--t2)}
+.packing-copy-go{font-size:12px;font-weight:700;color:#1B5E3F}
+@media (max-width:560px){.packing-add{flex-wrap:wrap}.packing-add .fi{flex-basis:100%}.packing-add .btn{flex:1}}
