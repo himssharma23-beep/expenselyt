@@ -77,6 +77,6 @@
     chosen.forEach((p,i)=>{const n=Math.round(p.share*100)+base+(i<Math.abs(rest)?Math.sign(rest):0);if(n<0)throw Error('This adjustment would make a share negative.');overrides[p.key]=(n/100).toFixed(2);});
     return overrides;
   }
-  function fresh(date,currency='INR'){return {title:'',date,currency_code:currency,manager_key:'self',people:[{key:'self',name:'You',post_to_live_split:true}],expenses:[],overrides:{},checklist:{},finance:{add_expense:false,source:'none',account_id:''},client_key:key()};}
+  function fresh(date,currency='INR'){return {title:'',date,currency_code:currency,manager_key:'self',people:[{key:'self',name:'You',post_to_live_split:true}],expenses:[],overrides:{},checklist:{},finance:{add_expense:true,source:'none',account_id:''},client_key:key()};}
   return {key,money,allocate,calculate,distribute,fresh};
 });

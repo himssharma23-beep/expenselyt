@@ -58,6 +58,47 @@ const pg=require('../db/postgres');
     record=await db.save(uid,record.id,{document:doc,revision:record.revision,publish:true});
     assert.equal(Number((await client.query('SELECT balance FROM bank_accounts WHERE id=$1',[bank])).rows[0].balance),10000);assert.equal((await expenses()).rows.length,0);
     record=await db.checklist(uid,record.id,{revision:record.revision,reset:true});assert.equal(record.plan.paid_count,0);
+    // ── Re-sync idempotency (new checks)
+    {
+      const bal=async()=>Number((await client.query('SELECT balance FROM bank_accounts WHERE id=$1',[bank])).rows[0].balance);
+      const cardOut=async()=>(await client.query("SELECT id,amount FROM cc_txns WHERE user_id=$1 AND source='pm_workbook_payment' ORDER BY id",[uid])).rows;
+      let d2=M.fresh('2026-12-01');assert.equal(d2.finance.add_expense,true,'my share is added by default');
+      d2.title='Resync check';d2.people.push({key:'friend:'+fid,friend_id:fid,name:'Other',post_to_live_split:true});
+      d2.expenses=[{key:'b1',title:'Hotel',amount:1000,paid_by:'self',participants:['self','friend:'+fid],mode:'equal',payment_source:'bank',payment_account_id:bank},
+                   {key:'c1',title:'Taxi',amount:400,paid_by:'self',participants:['self','friend:'+fid],mode:'equal',payment_source:'card',payment_account_id:card}];
+      const b0=await bal();
+      let r=await db.save(uid,null,{document:d2,publish:true});
+      const ex=()=>client.query("SELECT * FROM expenses WHERE user_id=$1 AND source='pm_workbook' AND source_id=$2 AND deleted_at IS NULL",[uid,r.id]);
+      const gr=()=>client.query('SELECT id,total_amount FROM live_split_groups WHERE user_id=$1 AND session_id=$2 ORDER BY id',[uid,'workbook-'+r.id]);
+      assert.equal(Number((await ex()).rows[0].amount),700);assert.equal(await bal(),b0-1000);
+      const txn1=(await cardOut()).filter(x=>true);assert.equal(txn1.length,1);assert.equal(Number(txn1[0].amount),400);
+      const g1=(await gr()).rows;assert.equal(g1.length,1);
+      // The user sets a category on the expense afterwards.
+      await client.query("UPDATE expenses SET category='Travel' WHERE id=$1",[(await ex()).rows[0].id]);
+      for(let i=0;i<3;i++)r=await db.save(uid,r.id,{document:r.document,revision:r.revision,publish:true});
+      assert.equal((await ex()).rows.length,1);assert.equal(Number((await ex()).rows[0].amount),700);assert.equal((await ex()).rows[0].category,'Travel');
+      assert.equal(await bal(),b0-1000,'bank deducted once');
+      assert.deepEqual((await cardOut()).map(x=>[x.id,Number(x.amount)]),txn1.map(x=>[x.id,400]),'card charged once');
+      assert.deepEqual((await gr()).rows.map(x=>x.id),g1.map(x=>x.id),'friend split posted once');
+      // Leftovers from older syncs are cleaned up on the next change.
+      await client.query("INSERT INTO expenses (user_id,item_name,amount,purchase_date,source,source_id) VALUES ($1,'dup',700,'2026-12-01','pm_workbook',$2)",[uid,r.id]);
+      const pay=(await client.query("SELECT id FROM payment_manager_workbook_payments WHERE workbook_id=$1 AND expense_key='c1'",[r.id])).rows[0].id;
+      await client.query("INSERT INTO cc_txns (user_id,card_id,cycle_id,txn_date,description,amount,discount_pct,discount_amount,net_amount,source,source_id) SELECT user_id,card_id,cycle_id,txn_date,description,amount,0,0,amount,source,source_id FROM cc_txns WHERE id=$1",[txn1[0].id]);
+      let d3=JSON.parse(JSON.stringify(r.document));d3.expenses[1].amount=500;d3.expenses[0].amount=1200;
+      r=await db.save(uid,r.id,{document:d3,revision:r.revision,publish:true});
+      assert.equal((await ex()).rows.length,1);assert.equal(Number((await ex()).rows[0].amount),850);assert.equal((await ex()).rows[0].category,'Travel');
+      assert.deepEqual((await cardOut()).map(x=>[x.id,Number(x.amount)]),[[txn1[0].id,500]],'same card charge edited in place');
+      assert.equal(await bal(),b0-1200,'bank adjusted by the difference only');
+      assert.equal((await gr()).rows.length,1);
+      for(let i=0;i<2;i++)r=await db.save(uid,r.id,{document:r.document,revision:r.revision,publish:true});
+      assert.equal(await bal(),b0-1200);assert.equal((await cardOut()).length,1);assert.equal((await ex()).rows.length,1);
+      // Not in the split yourself: syncing still works, no expense.
+      let d4=M.fresh('2026-12-02');d4.title='Not mine';d4.people.push({key:'friend:'+fid,friend_id:fid,name:'Other',post_to_live_split:true});
+      d4.expenses=[{key:'x',title:'Gift',amount:300,paid_by:'self',participants:['friend:'+fid],mode:'equal',payment_source:'none',payment_account_id:null}];
+      const r4=await db.save(uid,null,{document:d4,publish:true});assert.equal(r4.synced,true);
+      assert.equal((await client.query("SELECT id FROM expenses WHERE source='pm_workbook' AND source_id=$1 AND deleted_at IS NULL",[r4.id])).rows.length,0);
+      console.log('Re-sync checks passed.');
+    }
     console.log('PostgreSQL saved split integration passed: drafts, guest opt-in, member sharing, expense and bank/card sync, edits, no duplicates, rollback, checklist, ownership and revision checks.');
   }finally{await client.query('ROLLBACK');client.release();await pool.end();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

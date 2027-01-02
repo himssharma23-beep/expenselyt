@@ -7364,7 +7364,7 @@ router.get('/live-split/friends', async (req, res) => {
 
 router.get('/live-split/friends/:id/activity', async (req, res) => {
   try {
-    const activities = await Promise.resolve(getCoreDb().getLiveSplitFriendActivities(req.session.userId, req.params.id, req.query?.limit));
+    const activities = await Promise.resolve(getCoreDb().getLiveSplitFriendActivities(req.session.userId, req.params.id, req.query?.limit, { linkedUserId: req.query?.linked_user_id, name: req.query?.name }));
     res.json({ activities });
   } catch (err) {
     res.status(err.message === 'Live split friend not found' ? 404 : 500).json({ error: err.message });

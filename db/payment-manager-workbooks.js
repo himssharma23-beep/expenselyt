@@ -20,6 +20,7 @@ async function ensureSchema(){
   );`).catch(e=>{ready=null;throw e;});
   return ready;
 }
+const ymd=v=>v instanceof Date?v.toISOString().slice(0,10):String(v||'').slice(0,10);
 const safeKey=k=>typeof k==='string'&&/^[a-zA-Z0-9:_-]{1,90}$/.test(k);
 function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value;}
 function contentHash(doc){const {checklist,...rest}=doc;return crypto.createHash('sha256').update(JSON.stringify(canonical(rest))).digest('hex');}
@@ -97,10 +98,16 @@ async function syncPosting(client,uid,row,doc,plan){
   }
   for(const [key,id] of Object.entries(existing))if(!links[key]&&liveIds.has(Number(id)))await core.deleteLiveSplitGroup(uid,Number(id),client);
   const own=plan.people.find(p=>p.key==='self');
-  const expense=(await client.query("SELECT * FROM expenses WHERE user_id=$1 AND source='pm_workbook' AND source_id=$2 AND deleted_at IS NULL ORDER BY id LIMIT 1 FOR UPDATE",[uid,row.id])).rows[0];
+  // One expense per saved split. Extra rows left by older syncs are removed.
+  const [expense,...extraExpenses]=(await client.query("SELECT * FROM expenses WHERE user_id=$1 AND source='pm_workbook' AND source_id=$2 AND deleted_at IS NULL ORDER BY id FOR UPDATE",[uid,row.id])).rows;
+  for(const extra of extraExpenses)await core.deleteExpense(uid,extra.id,client);
   if(doc.finance.add_expense&&own?.share>0){
-    const payload={item_name:doc.title+' - My share',amount:own.share,purchase_date:doc.date,bank_account_id:null,source:'pm_workbook',source_id:row.id,is_extra:expense?.is_extra||false};
-    if(expense)await core.updateExpense(uid,expense.id,payload,client);else await core.addExpense(uid,payload,client);
+    const name=doc.title+' - My share',amount=Math.round(own.share*100)/100;
+    if(!expense)await core.addExpense(uid,{item_name:name,amount,purchase_date:doc.date,bank_account_id:null,source:'pm_workbook',source_id:row.id,is_extra:false},client);
+    else if(expense.item_name!==name||Math.round(Math.abs(Number(expense.amount))*100)!==Math.round(amount*100)||ymd(expense.purchase_date)!==doc.date){
+      // Keep what the user set on the expense afterwards: category, bank, extra.
+      await core.updateExpense(uid,expense.id,{item_name:name,amount,purchase_date:doc.date,category:expense.category,subcategory:expense.subcategory,bank_account_id:expense.bank_account_id,is_extra:expense.is_extra,source:'pm_workbook',source_id:row.id},client);
+    }
   }else if(expense)await core.deleteExpense(uid,expense.id,client);
   const payments=(await client.query('SELECT * FROM payment_manager_workbook_payments WHERE workbook_id=$1',[row.id])).rows;
   for(const e of doc.expenses){
@@ -116,9 +123,17 @@ async function syncPosting(client,uid,row,doc,plan){
       if(!(await client.query(`SELECT id FROM ${table} WHERE user_id=$1 AND id=$2${condition} FOR UPDATE`,[uid,accountId])).rows.length)throw fail('Choose your own active bank account or credit card.');
     }
     await syncSourceBankPayment(client,core.adjustBankBalance,{source:'pm_workbook_payment',sourceId:payment.id,userId:uid,bankId:source==='bank'?accountId:null,amount:source==='bank'?-Number(e.amount):0,note:doc.title+' - '+(e?.title||'Removed payment')});
-    const old=await billing.getCcTxnBySource(uid,'pm_workbook_payment',payment.id,client);
+    // One card charge per paid bill. Same card: edit it in place (or leave it
+    // untouched), so a re-sync never charges the card twice or moves the charge.
+    const [old,...extraTxns]=(await client.query("SELECT * FROM cc_txns WHERE user_id=$1 AND source='pm_workbook_payment' AND source_id=$2 ORDER BY id",[uid,payment.id])).rows;
+    for(const extra of extraTxns)await billing.deleteCcTxn(uid,extra.id,client);
     const payload=source==='card'?{card_id:accountId,txn_date:doc.date,description:doc.title+' - '+e.title,amount:Number(e.amount),discount_pct:0,source:'pm_workbook_payment',source_id:payment.id}:null;
-    if(old){await billing.deleteCcTxn(uid,old.id,client);}
+    if(old&&payload&&Number(old.card_id)===Number(accountId)){
+      const same=Math.round(Number(old.amount)*100)===Math.round(payload.amount*100)&&ymd(old.txn_date)===payload.txn_date&&old.description===payload.description;
+      if(!same)await billing.updateCcTxn(uid,old.id,payload,client);
+      continue;
+    }
+    if(old)await billing.deleteCcTxn(uid,old.id,client);
     if(payload)await billing.addCcTxn(uid,payload,client);
   }
   return links;
@@ -141,10 +156,13 @@ async function save(uid,id,data){
       for(const person of plan.people){const old=previous.people.find(p=>p.key===person.key);if(!old||Math.round(old.share*100)!==Math.round(person.share*100))doc.checklist[person.key]=false;}
     }
     if(data.publish===true&&!plan.valid)throw fail(plan.errors.join(' '));
-    if(data.publish===true&&doc.finance.add_expense&&!plan.people.some(p=>p.key==='self'&&p.share>0))throw fail('Include yourself with a positive share to add it to Expenses.');
+    // With no share of your own there is simply no expense to add.
     if(!row)row=(await client.query('INSERT INTO payment_manager_workbooks (user_id,client_key,document) VALUES ($1,$2,$3::jsonb) RETURNING *',[uid,clientKey,JSON.stringify(doc)])).rows[0];
-    const links=data.publish===true?await syncPosting(client,uid,row,doc,plan):row.posting_links;
-    const hash=data.publish===true?contentHash(doc):row.posted_hash;
+    // Syncing again with nothing changed posts nothing: Live Split, the expense,
+    // card charges and bank deductions stay exactly as the last sync left them.
+    const unchanged=!!row.posted_hash&&row.posted_hash===contentHash(doc);
+    const links=data.publish===true&&!unchanged?await syncPosting(client,uid,row,doc,plan):row.posting_links;
+    const hash=data.publish===true?(unchanged?row.posted_hash:contentHash(doc)):row.posted_hash;
     const saved=(await client.query('UPDATE payment_manager_workbooks SET document=$1::jsonb,posting_links=$2::jsonb,posted_hash=$3,revision=revision+1,updated_at=NOW() WHERE id=$4 AND user_id=$5 RETURNING *',[JSON.stringify(doc),JSON.stringify(links||{}),hash,row.id,uid])).rows[0];
     return response(saved);
   });

@@ -2546,8 +2546,19 @@ async function deleteLiveSplitTrip(userId, tripId) {
     if (!own.rows[0]) throw validationError('Trip not found');
     // Delete every participant's trip entries before the trip FK can set
     // trip_id to NULL. Splits and shared friend entries cascade from groups.
-    const linkedGroups = await client.query('SELECT id FROM live_split_groups WHERE trip_id = $1 ORDER BY id FOR UPDATE', [tid]);
-    for (const row of linkedGroups.rows) await syncGroupFinance(client, Number(row.id), null, true);
+    const linkedGroups = await client.query('SELECT id, user_id, details, divide_date, total_amount FROM live_split_groups WHERE trip_id = $1 ORDER BY id FOR UPDATE', [tid]);
+    for (const row of linkedGroups.rows) {
+      // Record each removed expense in both friends' activity before it goes.
+      const name = String(row.details || 'Live Split expense').trim();
+      const summary = `${buildLiveSplitActivitySentence('deleted', name)} (trip deleted)`;
+      const splits = (await client.query('SELECT friend_id, friend_name FROM live_split_splits WHERE group_id = $1 ORDER BY id', [row.id])).rows;
+      await logLiveSplitGroupActivity(client, { groupId: Number(row.id), actorUserId: uid, action: 'deleted', summary });
+      await logLiveSplitFriendActivities(client, {
+        ownerUserId: Number(row.user_id || uid), groupId: Number(row.id), actorUserId: uid, action: 'deleted', summary,
+        expenseDetails: name, divideDate: row.divide_date, totalAmount: row.total_amount, splits,
+      });
+      await syncGroupFinance(client, Number(row.id), null, true);
+    }
     await client.query('DELETE FROM live_split_groups WHERE trip_id = $1', [tid]);
     await client.query('DELETE FROM live_split_trip_members WHERE trip_id = $1', [tid]);
     await client.query('DELETE FROM live_split_trips WHERE id = $1', [tid]);
@@ -3044,25 +3055,30 @@ async function markLiveSplitExpenseAdded(userId, groupId, added = true) {
   });
 }
 
-async function getLiveSplitFriendActivities(userId, friendId, limit = 60) {
+async function getLiveSplitFriendActivities(userId, friendId, limit = 60, options = {}) {
   const uid = Number(userId);
   const fid = Number(friendId);
   const cappedLimit = Math.max(1, Math.min(200, Number(limit) || 60));
-  const friendResult = await query(
-    `SELECT id, name, linked_user_id
-     FROM live_split_friends
-     WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL
-     LIMIT 1`,
-    [uid, fid]
-  );
-  const selectedFriend = friendResult.rows[0];
-  if (!selectedFriend) throw new Error('Live split friend not found');
+  // The id may be the viewer's own friend row, or (for splits the other person
+  // shared) a row from the other person's list: resolve both to one pair.
+  const rowR = fid > 0 ? await query('SELECT id, user_id, name, linked_user_id FROM live_split_friends WHERE id = $1 LIMIT 1', [fid]) : { rows: [] };
+  const row = rowR.rows[0] || null;
+  let ownRow = row && Number(row.user_id) === uid ? row : null;
+  let counterpartId = 0;
+  if (ownRow) counterpartId = Number(ownRow.linked_user_id || 0);
+  else if (row && Number(row.linked_user_id) === uid) counterpartId = Number(row.user_id);
+  else if (row && Number(row.linked_user_id) > 0) counterpartId = Number(row.linked_user_id);
+  if (!counterpartId && Number(options.linkedUserId) > 0) counterpartId = Number(options.linkedUserId);
+  if (counterpartId === uid) counterpartId = 0;
+  if (!ownRow && counterpartId) {
+    ownRow = (await query('SELECT id, user_id, name, linked_user_id FROM live_split_friends WHERE user_id = $1 AND linked_user_id = $2 AND deleted_at IS NULL ORDER BY id LIMIT 1', [uid, counterpartId])).rows[0] || null;
+  }
+  const friendName = String(ownRow?.name || options.name || '').trim().toLowerCase();
+  if (!ownRow && !counterpartId && !friendName) return [];
+  const firstToken = friendName.split(/\s+/).filter(Boolean)[0] || '';
 
-  const linkedUserId = Number(selectedFriend.linked_user_id || 0);
-  const friendName = String(selectedFriend.name || '').trim();
-  const friendNameNorm = friendName.toLowerCase();
-  const friendNameFirstToken = friendNameNorm.split(/\s+/).filter(Boolean)[0] || '';
-
+  // Each activity is stored once, under the split's owner. Show both sides:
+  // rows the viewer owns for this friend, and rows the friend owns for the viewer.
   const result = await query(
     `SELECT a.id, a.owner_user_id, a.friend_id, a.group_id, a.actor_user_id, a.action, a.summary,
             a.expense_details, a.divide_date, a.total_amount, a.friend_name_snapshot, a.created_at,
@@ -3070,42 +3086,48 @@ async function getLiveSplitFriendActivities(userId, friendId, limit = 60) {
      FROM live_split_friend_activity a
      JOIN live_split_friends f ON f.id = a.friend_id
      LEFT JOIN users u ON u.id = a.actor_user_id
-     WHERE a.owner_user_id = $1
-       AND (
-         a.friend_id = $2
-         OR (
-           $4 > 0
-           AND f.user_id = $1
-           AND f.deleted_at IS NULL
-           AND f.linked_user_id = $4
-         )
-         OR (
-           $4 = 0
-           AND $5 <> ''
-           AND f.user_id = $1
-           AND f.deleted_at IS NULL
-           AND (
-             lower(trim(COALESCE(f.name, ''))) = $5
-             OR (
-               $6 <> ''
-               AND split_part(lower(trim(COALESCE(f.name, ''))), ' ', 1) = $6
-             )
+     WHERE (
+         a.owner_user_id = $1
+         AND f.user_id = $1
+         AND (
+           a.friend_id = $2
+           OR ($4 > 0 AND f.linked_user_id = $4)
+           OR (
+             $4 = 0 AND $5 <> '' AND f.linked_user_id IS NULL
+             AND (lower(trim(COALESCE(f.name, ''))) = $5
+               OR ($6 <> '' AND split_part(lower(trim(COALESCE(f.name, ''))), ' ', 1) = $6))
            )
+         )
+       )
+       OR (
+         $4 > 0
+         AND a.owner_user_id = $4
+         AND f.user_id = $4
+         AND f.linked_user_id = $1
+         AND EXISTS (
+           SELECT 1 FROM live_split_friends mine
+           WHERE mine.user_id = $1 AND mine.linked_user_id = $4 AND mine.deleted_at IS NULL
          )
        )
      ORDER BY a.created_at DESC, a.id DESC
      LIMIT $3`,
-    [uid, fid, cappedLimit, linkedUserId, friendNameNorm, friendNameFirstToken]
+    [uid, Number(ownRow?.id || 0), cappedLimit, counterpartId, friendName, firstToken]
   );
-  return result.rows.map((row) => ({
-    ...row,
-    id: Number(row.id),
-    owner_user_id: Number(row.owner_user_id),
-    friend_id: Number(row.friend_id),
-    group_id: row.group_id ? Number(row.group_id) : null,
-    actor_user_id: row.actor_user_id ? Number(row.actor_user_id) : null,
-    total_amount: row.total_amount == null ? null : num(row.total_amount),
-  }));
+  return result.rows.map((item) => {
+    const actorId = item.actor_user_id ? Number(item.actor_user_id) : null;
+    const mine = actorId === uid;
+    return {
+      ...item,
+      id: Number(item.id),
+      owner_user_id: Number(item.owner_user_id),
+      friend_id: Number(item.friend_id),
+      group_id: item.group_id ? Number(item.group_id) : null,
+      actor_user_id: actorId,
+      actor_is_me: mine,
+      actor_name: mine ? 'You' : (item.actor_name || item.actor_username || 'Someone'),
+      total_amount: item.total_amount == null ? null : num(item.total_amount),
+    };
+  });
 }
 
 async function paymentManagerSplit(userId, data = {}, post = false) {
@@ -3685,7 +3707,19 @@ async function updateLiveSplitGroup(userId, groupId, data, transaction = null) {
       splits: normalizedSplits,
       split_mode: String(data.split_mode || 'amount'),
     };
-    const activitySummary = `updated the "${String(data.details || group.details || 'Live Split expense').trim()}"\nnew amount="${num(data.total_amount).toFixed(2)}"\nsplit type="${inferLiveSplitModeLabel(data.split_mode || 'amount', normalizedSplits)}"`;
+    const activityName = String(data.details || group.details || 'Live Split expense').trim();
+    const money2 = (value) => num(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const activityChanges = [];
+    if (String(group.details || '').trim() !== activityName) activityChanges.push(`renamed from "${String(group.details || '').trim()}"`);
+    if (Math.round(num(group.total_amount) * 100) !== Math.round(num(data.total_amount) * 100)) activityChanges.push(`amount ${money2(group.total_amount)} → ${money2(data.total_amount)}`);
+    if (formatDateOnlyValue(group.divide_date) !== divideDate) activityChanges.push(`date ${formatDateOnlyValue(group.divide_date)} → ${divideDate}`);
+    if (String(group.paid_by || '').trim() !== String(data.paid_by || '').trim()) activityChanges.push(`paid by ${String(data.paid_by || '').trim() || '-'}`);
+    const previousShares = previousState.splits.map((x) => `${x.friend_id}:${num(x.share_amount).toFixed(2)}`).sort().join('|');
+    const nextShares = normalizedSplits.map((x) => `${x.friend_id}:${num(x.share_amount).toFixed(2)}`).sort().join('|');
+    if (previousShares !== nextShares) activityChanges.push(`shares changed (${inferLiveSplitModeLabel(data.split_mode || 'amount', normalizedSplits)})`);
+    const activitySummary = activityChanges.length
+      ? `edited "${activityName}": ${activityChanges.join(', ')}`
+      : `edited "${activityName}"`;
     const activitySplits = [
       ...previousState.splits,
       ...normalizedSplits,

@@ -2245,6 +2245,8 @@
     const activityLines = (item) => {
       const actor = String(item.actor_name || item.actor_username || 'Someone').trim() || 'Someone';
       const raw = String(item.summary || '').trim();
+      // Current entries are full sentences: show them as written.
+      if (/^(created|deleted|edited)\b/i.test(raw)) return [`${actor} ${raw}`];
       let expenseName = String(groupContext?.details || groupContext?.heading || 'expense').trim() || 'expense';
       let amount = Number.isFinite(Number(groupContext?.total_amount)) ? n(groupContext.total_amount).toFixed(2) : '0.00';
       let splitType = inferActivitySplitType(groupContext);
@@ -2853,12 +2855,17 @@
     element.querySelector('[data-toggle-label]').textContent = element.open ? 'Collapse' : 'Expand';
     if (!element.open || element.dataset.loaded || element.dataset.loading) return;
     const view = friendDetailView;
-    if (!(view?.rowFriendId > 0)) return;
+    const activityLinkedUserId = Number(view?.row?.linked_user_id || 0);
+    const activityName = String(view?.row?.name || '').trim();
+    if (!view || (!(view.rowFriendId > 0) && !(activityLinkedUserId > 0) && !activityName)) return;
     const content = element.querySelector('[data-activity-content]');
     element.dataset.loading = '1';
     content.textContent = 'Loading activity...';
     try {
-      const result = await liveSplitApi(`/api/live-split/friends/${view.rowFriendId}/activity`);
+      const activityQuery = new URLSearchParams({ limit: '100' });
+      if (activityLinkedUserId > 0) activityQuery.set('linked_user_id', String(activityLinkedUserId));
+      if (activityName) activityQuery.set('name', activityName);
+      const result = await liveSplitApi(`/api/live-split/friends/${Number(view.rowFriendId) || 0}/activity?${activityQuery}`);
       if (!element.isConnected || view !== friendDetailView) return;
       content.innerHTML = friendActivityHtml(result?.activities || []);
       element.dataset.loaded = '1';
