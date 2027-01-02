@@ -158,7 +158,7 @@ test('society dashboard uses real entry forms and fits phone and desktop widths'
   await page.type('.sc-toolbar input', 'Member A');
   assert.equal(await page.$eval('.sc-toolbar input', el => el.value), 'Member A');
   await page.evaluate(() => setSocietyTab('functions'));
-  await page.click('.sc-actions button[onclick*="Contributor"]');
+  await page.click('.scf-card-actions button[onclick*="Contributor"]');
   assert.equal(await page.$eval('#functionEntryBank option:last-child', el => el.value), 'Festival bank');
   await page.click('.sf-banks button:first-child');
   assert.equal(await page.$eval('#functionEntryBank', el => el.value), 'Festival bank');

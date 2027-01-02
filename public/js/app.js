@@ -14103,144 +14103,382 @@ function setSocietyMembersView(value) {
   renderSocietiesPage();
 }
 
+let _societyFunctionTab = 'con';
+let _societyFunctionMode = 'all';
+let _societyFunctionSort = 'date';
+let _societyFunctionEntrySearch = '';
+
 function setSocietyFunctionSearch(value) {
   _societyFunctionSearch = String(value || '');
   renderSocietiesPage();
 }
 
-function setSocietyFunctionExpenseSearch(value) {
-  _societyFunctionExpenseSearch = String(value || '');
+function setSocietyFunctionExpenseSearch(value) { setSocietyFunctionEntrySearch(value); }
+function setSocietyFunctionContributorSearch(value) { setSocietyFunctionEntrySearch(value); }
+
+function setSocietyFunctionEntrySearch(value) {
+  _societyFunctionEntrySearch = String(value || '');
   renderSocietiesPage();
 }
 
-function setSocietyFunctionContributorSearch(value) {
-  _societyFunctionContributorSearch = String(value || '');
+function setSocietyFunctionDetailTab(value) {
+  _societyFunctionTab = ['con', 'exp', 'sum'].includes(value) ? value : 'con';
+  _societyFunctionMode = 'all';
+  _societyFunctionEntrySearch = '';
+  renderSocietiesPage();
+}
+
+function setSocietyFunctionMode(value) {
+  _societyFunctionMode = String(value || 'all');
+  renderSocietiesPage();
+}
+
+function setSocietyFunctionSort(value) {
+  _societyFunctionSort = ['date', 'amt', 'az'].includes(value) ? value : 'date';
+  renderSocietiesPage();
+}
+
+function openSocietyFunctionDetail(functionId) {
+  const nextId = String(functionId || '').trim();
+  if (String(_societyFunctionExpandedId || '') !== nextId) {
+    _societyFunctionTab = 'con';
+    _societyFunctionMode = 'all';
+    _societyFunctionEntrySearch = '';
+  }
+  _societyFunctionExpandedId = nextId || null;
+  _societyTab = 'functions';
+  renderSocietiesPage();
+  document.querySelector('.scf-switch')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function closeSocietyFunctionDetail() {
+  _societyFunctionExpandedId = null;
+  _societyFunctionEntrySearch = '';
   renderSocietiesPage();
 }
 
 function toggleSocietyFunctionExpanded(functionId) {
-  const nextId = String(functionId || '').trim();
-  _societyFunctionExpandedId = String(_societyFunctionExpandedId || '') === nextId ? null : nextId;
-  renderSocietiesPage();
+  if (String(_societyFunctionExpandedId || '') === String(functionId || '')) closeSocietyFunctionDetail();
+  else openSocietyFunctionDetail(functionId);
+}
+
+function societyFunctionDayMonth(value) {
+  const iso = String(value || '').slice(0, 10);
+  const date = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return { day: '—', month: '', short: '' };
+  const month = date.toLocaleString('en', { month: 'short' });
+  return { day: String(date.getDate()), month, short: `${date.getDate()} ${month}` };
+}
+
+function societyFunctionInitials(name) {
+  return String(name || '?').trim().split(/\s+/).map((word) => word.charAt(0)).slice(0, 2).join('').toUpperCase() || '?';
+}
+
+function societyFunctionWhatsAppText(item) {
+  const society = _societyDetail?.society || {};
+  return [
+    `${item.function_name} · ${fmtDate(item.function_date)}`,
+    [society.name, society.location].filter(Boolean).join(', '),
+    '',
+    `Collected: ${fmtCur(item.total_contribution || 0)} (${Number(item.contributor_count || 0)} contributors)`,
+    `Spent: ${fmtCur(item.total_expense || 0)} (${Number(item.expense_count || 0)} expenses)`,
+    `Balance: ${fmtCur(item.net_amount || 0)}`,
+    '',
+    'Thank you all for your seva 🙏',
+  ].filter((line, index) => index !== 1 || line).join('\n');
+}
+
+function shareSocietyFunctionWhatsApp(functionId) {
+  const item = (_societyDetail?.functions || []).find((entry) => String(entry.id) === String(functionId));
+  if (!item) return;
+  const text = societyFunctionWhatsAppText(item);
+  openSocietyForm('function', 'Share summary', 'Post it in the society WhatsApp group', `
+    <div class="scf-wa"><div>${escHtml(text)}</div></div>
+    <div class="fa" style="margin-top:16px">
+      <button class="btn btn-p scf-wa-btn" onclick="window.open('https://wa.me/?text='+encodeURIComponent(${escHtml(JSON.stringify(text))}),'_blank');closeModal()">Open WhatsApp</button>
+      <button class="btn btn-s" onclick="navigator.clipboard&&navigator.clipboard.writeText(${escHtml(JSON.stringify(text))}).then(()=>toast('Summary copied','success'))">Copy</button>
+      <button class="btn btn-g" onclick="closeModal()">Cancel</button>
+    </div>`);
+}
+
+function societyFunctionMenuHtml(id) {
+  return `
+    <button onclick="this.closest('details').open=false;showSocietyFunctionModal(${id})">Edit function</button>
+    <button onclick="this.closest('details').open=false;shareSocietyFunctionWhatsApp(${id})">Share on WhatsApp</button>
+    <button onclick="this.closest('details').open=false;downloadSocietyFunctionPdf(${id})">Download PDF</button>
+    <button onclick="this.closest('details').open=false;downloadSocietyFunctionExcel(${id})">Download Excel</button>
+    <button class="scf-danger" onclick="this.closest('details').open=false;deleteSocietyFunction(${id})">Delete function</button>`;
+}
+
+function societyFunctionStatusClass(status) {
+  const value = String(status || '').toLowerCase();
+  return ['completed', 'cancelled', 'upcoming'].includes(value) ? value : 'planned';
 }
 
 function renderSocietyFunctionsSection(selected) {
   const functions = Array.isArray(selected?.functions) ? selected.functions : [];
-  const functionNeedle = String(_societyFunctionSearch || '').trim().toLowerCase();
-  const expenseNeedle = String(_societyFunctionExpenseSearch || '').trim().toLowerCase();
-  const contributorNeedle = String(_societyFunctionContributorSearch || '').trim().toLowerCase();
-  const filteredFunctions = functions.filter((item) => {
-    if (!functionNeedle) return true;
-    return [
-      item.function_name,
-      item.function_date,
-      item.status,
-      item.notes,
-    ].some((value) => String(value || '').toLowerCase().includes(functionNeedle));
-  });
-  const statusTone = (status) => {
-    const normalized = String(status || '').toLowerCase();
-    if (normalized === 'completed') return 'background:#e8f8ef;color:#18784a';
-    if (normalized === 'cancelled') return 'background:#fff1ee;color:#d64735';
-    if (normalized === 'upcoming') return 'background:#eef4ff;color:#4869b7';
-    return 'background:#fff6db;color:#b87807';
-  };
-  const visibleFunctionIds = new Set(filteredFunctions.map((item) => String(item?.id || '')));
-  if (_societyFunctionExpandedId && !visibleFunctionIds.has(String(_societyFunctionExpandedId))) {
-    _societyFunctionExpandedId = null;
-  }
+  const open = _societyFunctionExpandedId ? functions.find((item) => String(item.id) === String(_societyFunctionExpandedId)) : null;
+  if (_societyFunctionExpandedId && !open) _societyFunctionExpandedId = null;
+  return open ? renderSocietyFunctionDetail(functions, open) : renderSocietyFunctionList(functions);
+}
+
+function renderSocietyFunctionList(functions) {
+  const needle = String(_societyFunctionSearch || '').trim().toLowerCase();
+  const shown = functions.filter((item) => !needle || [item.function_name, item.function_date, fmtDate(item.function_date), item.status, item.notes]
+    .some((value) => String(value || '').toLowerCase().includes(needle)));
+  const cards = shown.map((item, index) => {
+    const id = Number(item.id);
+    const dm = societyFunctionDayMonth(item.function_date);
+    const budget = Number(item.estimated_budget || 0);
+    const spent = Number(item.total_expense || 0);
+    const net = Number(item.net_amount || 0);
+    const pct = budget > 0 ? Math.round(100 * spent / budget) : 0;
+    const barTone = pct > 100 ? 'over' : pct > 85 ? 'warn' : '';
+    return `
+      <article class="scf-card">
+        <button type="button" class="scf-card-head" onclick="openSocietyFunctionDetail(${id})" aria-label="Open ${escHtml(item.function_name)}">
+          <span class="scf-date scf-tone${index % 3}"><b>${escHtml(dm.day)}</b><small>${escHtml(dm.month.toUpperCase())}</small></span>
+          <span class="scf-card-name"><b>${escHtml(item.function_name)}</b><small>${escHtml(fmtDate(item.function_date))}<span class="scf-status ${societyFunctionStatusClass(item.status)}">${escHtml(item.status || 'planned')}</span></small></span>
+          ${item.image_path ? `<img class="scf-poster" src="${escHtml(item.image_path)}" alt="">` : ''}
+        </button>
+        <div class="scf-stats3">
+          <span><small>Collected</small><strong class="in">${fmtCur(item.total_contribution || 0)}</strong></span>
+          <span><small>Spent</small><strong class="out">${fmtCur(spent)}</strong></span>
+          <span><small>Net</small><strong class="${net < 0 ? 'out' : 'in'}">${fmtCur(net)}</strong></span>
+        </div>
+        <div class="scf-budget"><span>Spent vs budget ${fmtCur(budget)}</span><b class="${pct > 100 ? 'out' : ''}">${budget > 0 ? `${pct}%` : '—'}</b></div>
+        <div class="scf-bar ${barTone}"><i style="width:${Math.min(100, pct)}%"></i></div>
+        <div class="scf-card-actions">
+          <button class="btn btn-p btn-sm" onclick="openSocietyFunctionDetail(${id})">Open ›</button>
+          <button class="btn btn-s btn-sm" onclick="showSocietyFunctionContributorDropdownModal(${id})">+ Contributor</button>
+          <button class="btn btn-s btn-sm" onclick="showSocietyFunctionExpenseModal(${id})">+ Expense</button>
+          <details class="scf-menu"><summary aria-label="More for ${escHtml(item.function_name)}">⋮</summary><div>${societyFunctionMenuHtml(id)}</div></details>
+        </div>
+      </article>`;
+  }).join('');
   return `
-    <div class="card">
-      <div style="display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--border-l)">
-        <input class="fi" style="flex:1;min-width:0" value="${escHtml(_societyFunctionSearch)}" oninput="setSocietyFunctionSearch(this.value)" placeholder="Search function, date or status...">
-        <button class="btn btn-p btn-sm" onclick="showSocietyFunctionModal()" style="flex-shrink:0">+ Add Function</button>
+    <div class="scf">
+      <div class="scf-bar-top">
+        <label class="scf-search"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" value="${escHtml(_societyFunctionSearch)}" oninput="setSocietyFunctionSearch(this.value)" placeholder="Search function, date or status" aria-label="Search functions"></label>
+        <button class="btn btn-p btn-sm scf-hide-m" onclick="showSocietyFunctionModal()">+ Add function</button>
       </div>
-      <div class="sc-functions">
-        ${filteredFunctions.length ? filteredFunctions.map((item) => {
-          const isExpanded = String(_societyFunctionExpandedId || '') === String(item.id || '');
-          const expenses = (item.expenses || []).filter((entry) => {
-            if (!expenseNeedle) return true;
-            return [entry.title, entry.category, entry.bank_name, entry.notes, entry.expense_date].some((value) => String(value || '').toLowerCase().includes(expenseNeedle));
-          });
-          const contributors = (item.contributors || []).filter((entry) => {
-            if (!contributorNeedle) return true;
-            return [entry.member_name, entry.unit_label, entry.phone_number, entry.contributed_on, entry.bank_name, entry.notes].some((value) => String(value || '').toLowerCase().includes(contributorNeedle));
-          });
-          const date = new Date(String(item.function_date).slice(0,10) + 'T12:00:00');
-          const used = item.estimated_budget > 0 ? Math.round(100 * item.total_expense / item.estimated_budget) : 0;
-          return `
-            <div class="sc-function ${isExpanded ? 'sc-open' : ''}">
-              <div class="sc-title">
-                <div class="sc-date">${date.getDate()}<small>${date.toLocaleString('en', {month:'short'})}</small></div>
-                <div><h2>${escHtml(item.function_name)}</h2><small>${escHtml(fmtDate(item.function_date))} <span class="badge" style="${statusTone(item.status)}">${escHtml(item.status)}</span></small></div>
-                ${item.image_path ? `<img src="${escHtml(item.image_path)}" alt="" width="46" height="46">` : ''}
-              </div>
-              ${item.notes ? `<small>${escHtml(item.notes)}</small>` : ''}
-              <div class="sc-mini">${[['Collected', item.total_contribution],['Spent', item.total_expense],['Net', item.net_amount]].map(([title, amount]) => `<div><small>${title}</small><strong>${fmtCur(amount || 0)}</strong></div>`).join('')}</div>
-              <div class="sc-line"><small>Spent vs budget ${fmtCur(item.estimated_budget || 0)}</small><b>${item.estimated_budget > 0 ? used+'%' : '—'}</b></div>
-              <div class="sc-track"><i style="width:${Math.min(100,used)}%;background:${used>100?'#bf3627':'#1b5e3f'}"></i></div>
-              <div class="sc-actions">
-                <button class="btn btn-p btn-sm" aria-expanded="${isExpanded}" onclick="toggleSocietyFunctionExpanded(${Number(item.id)})">${isExpanded ? 'Close' : 'Open ›'}</button>
-                <button class="btn btn-s btn-sm" onclick="showSocietyFunctionContributorDropdownModal(${Number(item.id)})">+ Contributor</button>
-                <button class="btn btn-s btn-sm" onclick="showSocietyFunctionExpenseModal(${Number(item.id)})">+ Expense</button>
-                <details class="sc-tools"><summary aria-label="More function actions">⋮</summary><div>
-                  <button onclick="downloadSocietyFunctionPdf(${Number(item.id)})">PDF</button>
-                  <button onclick="downloadSocietyFunctionExcel(${Number(item.id)})">Excel</button>
-                  <button onclick="showSocietyFunctionModal(${Number(item.id)})">Edit</button>
-                  <button onclick="deleteSocietyFunction(${Number(item.id)})">Delete</button>
-                </div></details>
-              </div>
-              ${isExpanded ? `
-              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px">
-                <div class="card" style="padding:12px 14px"><div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--t3);font-weight:800">Contributors</div><div style="font-size:22px;font-weight:900;color:var(--t1);margin-top:4px">${Number(item.contributor_count || 0)}</div></div>
-                <div class="card" style="padding:12px 14px"><div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--t3);font-weight:800">Expenses</div><div style="font-size:22px;font-weight:900;color:var(--t1);margin-top:4px">${Number(item.expense_count || 0)}</div></div>
-                <div class="card" style="padding:12px 14px"><div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--t3);font-weight:800">Variance vs Budget</div><div style="font-size:22px;font-weight:900;color:${Number((item.estimated_budget || 0) - (item.total_expense || 0)) >= 0 ? 'var(--green)' : 'var(--red)'};margin-top:4px">${fmtCur(Number(item.estimated_budget || 0) - Number(item.total_expense || 0))}</div></div>
-              </div>
-              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px">
-                <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
-                    <div style="font-size:12px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--t3)">Contributors</div>
-                    <input class="fi" style="max-width:220px" value="${escHtml(_societyFunctionContributorSearch)}" oninput="setSocietyFunctionContributorSearch(this.value)" placeholder="Search contributor...">
-                  </div>
-                  <div class="table-wrap" style="overflow:hidden;border:1px solid var(--border-l);border-radius:14px">
-                    <table style="table-layout:fixed;width:100%;min-width:0">
-                      <thead><tr><th style="width:24%;text-align:center">Action</th><th style="width:58%">Member</th><th style="width:18%;text-align:right">Amount</th></tr></thead>
-                      <tbody>
-                        ${contributors.length ? contributors.map((entry) => `
-                          <tr>
-                            <td style="white-space:nowrap;text-align:center"><button class="trip-icon-btn" title="Edit Contributor" aria-label="Edit Contributor" onclick="showSocietyFunctionContributorDropdownModal(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button><button class="trip-icon-btn danger" title="Delete Contributor" aria-label="Delete Contributor" onclick="deleteSocietyFunctionContributor(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button></td>
-                            <td><div style="font-weight:800;color:var(--t1)">${escHtml(entry.member_name || '-')}</div><div style="font-size:12px;color:var(--t3)">${escHtml(entry.unit_label || '-')} ${entry.phone_number ? `· ${escHtml(entry.phone_number)}` : ''}</div></td>
-                            <td style="text-align:right;font-weight:800;color:var(--green);white-space:nowrap">${fmtCur(entry.amount || 0)}${entry.bank_name ? `<div style="font-size:12px;color:var(--t3);white-space:normal;overflow-wrap:anywhere">${escHtml(entry.bank_name)}</div>` : ''}</td>
-                          </tr>`).join('') : '<tr><td colspan="3" style="text-align:center;color:var(--t3)">No contributors found.</td></tr>'}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
-                    <div style="font-size:12px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:var(--t3)">Function Expenses</div>
-                    <input class="fi" style="max-width:220px" value="${escHtml(_societyFunctionExpenseSearch)}" oninput="setSocietyFunctionExpenseSearch(this.value)" placeholder="Search expense...">
-                  </div>
-                  <div class="table-wrap" style="overflow:hidden;border:1px solid var(--border-l);border-radius:14px">
-                    <table style="table-layout:fixed;width:100%;min-width:0">
-                      <thead><tr><th style="width:20%;text-align:center">Action</th><th style="width:42%">Expense</th><th style="width:20%">Date</th><th style="width:18%;text-align:right">Amount</th></tr></thead>
-                      <tbody>
-                        ${expenses.length ? expenses.map((entry) => `
-                          <tr>
-                            <td style="white-space:nowrap;text-align:center"><button class="trip-icon-btn" title="Edit Expense" aria-label="Edit Expense" onclick="showSocietyFunctionExpenseModal(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button><button class="trip-icon-btn danger" title="Delete Expense" aria-label="Delete Expense" onclick="deleteSocietyFunctionExpense(${Number(item.id)}, ${Number(entry.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button></td>
-                            <td><div style="font-weight:800;color:var(--t1)">${escHtml(entry.title || '-')}</div><div style="font-size:12px;color:var(--t3)">${escHtml(entry.category || '-')}${entry.attachment_path ? ` · <button type="button" class="society-attachment-link" onclick='showSocietyAttachmentViewer(${JSON.stringify(String(entry.attachment_path || ''))}, ${JSON.stringify(String(entry.attachment_name || entry.title || 'Attachment'))})'>Attachment</button>` : ''}</div></td>
-                            <td>${entry.expense_date ? escHtml(fmtDate(entry.expense_date)) : '-'}</td>
-                            <td style="text-align:right;font-weight:800;color:var(--red);white-space:nowrap">${fmtCur(entry.amount || 0)}${entry.bank_name ? `<div style="font-size:12px;color:var(--t3);white-space:normal;overflow-wrap:anywhere">${escHtml(entry.bank_name)}</div>` : ''}</td>
-                          </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--t3)">No expenses found.</td></tr>'}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-              ` : ''}
-            </div>`;
-        }).join('') : '<div class="card" style="padding:24px;color:var(--t3)">No functions match the current search.</div>'}
+      ${functions.length
+        ? (shown.length ? `<div class="scf-grid">${cards}</div>` : '<div class="scf-empty">No function matches.</div>')
+        : '<div class="scf-empty"><b>No functions yet</b><br>Plan a function to track contributions and expenses.<br><button class="btn btn-p btn-sm" style="margin-top:12px" onclick="showSocietyFunctionModal()">+ Add function</button></div>'}
+      <small class="scf-foot">Tap a card or Open › to see the function page.</small>
+      <button class="scf-fab" onclick="showSocietyFunctionModal()">+ Function</button>
+    </div>`;
+}
+
+function renderSocietyFunctionDetail(functions, item) {
+  const id = Number(item.id);
+  const index = Math.max(0, functions.indexOf(item));
+  const dm = societyFunctionDayMonth(item.function_date);
+  const collected = Number(item.total_contribution || 0);
+  const spent = Number(item.total_expense || 0);
+  const net = Number(item.net_amount ?? (collected - spent));
+  const budget = Number(item.estimated_budget || 0);
+  const pct = budget > 0 ? spent / budget * 100 : 0;
+  const over = spent - budget;
+  const contributors = Array.isArray(item.contributors) ? item.contributors : [];
+  const expenses = Array.isArray(item.expenses) ? item.expenses : [];
+  const conCount = Number(item.contributor_count ?? contributors.length);
+  const expCount = Number(item.expense_count ?? expenses.length);
+  const society = _societyDetail?.society || {};
+
+  const switcher = functions.map((fn, i) => {
+    const on = String(fn.id) === String(item.id);
+    return `<button type="button" aria-pressed="${on}" onclick="openSocietyFunctionDetail(${Number(fn.id)})"><span class="scf-tone${i % 3}">${escHtml(societyFunctionDayMonth(fn.function_date).short)}</span>${escHtml(fn.function_name)}</button>`;
+  }).join('');
+
+  const icon = (title, action, path, danger) => `<button type="button" class="${danger ? 'scf-danger' : ''}" title="${title}" aria-label="${title}" onclick="${action}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg><span>${title}</span></button>`;
+  const heroActions = [
+    icon('Edit function', `showSocietyFunctionModal(${id})`, 'M4 20h4L19 9l-4-4L4 16z'),
+    icon('Share on WhatsApp', `shareSocietyFunctionWhatsApp(${id})`, 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'),
+    icon('Download PDF', `downloadSocietyFunctionPdf(${id})`, 'M12 4v11M7 10l5 5 5-5M5 20h14'),
+    icon('Download Excel', `downloadSocietyFunctionExcel(${id})`, 'M4 4h16v16H4z M4 10h16M10 4v16'),
+    icon('Delete function', `deleteSocietyFunction(${id})`, 'M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3', true),
+  ].join('');
+
+  const tab = _societyFunctionTab;
+  const tabs = [['con', 'Contributors', conCount], ['exp', 'Expenses', expCount], ['sum', 'Summary', null]]
+    .map(([key, label, n]) => `<button role="tab" aria-selected="${tab === key}" onclick="setSocietyFunctionDetailTab('${key}')">${label}${n != null ? `<b>${n}</b>` : ''}</button>`).join('');
+  const addLabel = tab === 'exp' ? '+ Expense' : '+ Contributor';
+  const addAction = tab === 'exp' ? `showSocietyFunctionExpenseModal(${id})` : `showSocietyFunctionContributorDropdownModal(${id})`;
+
+  const body = tab === 'sum'
+    ? renderSocietyFunctionSummary(item, contributors, expenses)
+    : renderSocietyFunctionEntries(item, tab === 'con' ? contributors : expenses, tab === 'con', tab === 'con' ? conCount : expCount);
+
+  return `
+    <div class="scf scf-detail">
+      <div class="scf-switch">
+        <button type="button" class="scf-back" onclick="closeSocietyFunctionDetail()">‹ Functions</button>
+        ${switcher}
       </div>
+      <section class="scf-hero">
+        <div class="scf-hero-top">
+          <span class="scf-date scf-tone${index % 3} big"><b>${escHtml(dm.day)}</b><small>${escHtml(dm.month.toUpperCase())}</small></span>
+          <div class="scf-hero-name">
+            <div><h2>${escHtml(item.function_name)}</h2><span class="scf-status ${societyFunctionStatusClass(item.status)}">${escHtml(String(item.status || 'planned').toUpperCase())}</span></div>
+            <small>${escHtml([fmtDate(item.function_date), [society.name, society.location].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</small>
+          </div>
+          ${item.image_path ? `<button type="button" class="scf-hero-poster" onclick='showSocietyAttachmentViewer(${JSON.stringify(String(item.image_path))}, ${JSON.stringify(String(item.image_name || item.function_name || "Function image"))})'><img src="${escHtml(item.image_path)}" alt="Function poster"></button>` : ''}
+          <div class="scf-hero-acts">${heroActions}</div>
+          <details class="scf-menu scf-hero-more"><summary aria-label="Function options">⋮</summary><div>${societyFunctionMenuHtml(id)}</div></details>
+        </div>
+        ${item.notes ? `<p class="scf-hero-notes">${escHtml(item.notes)}</p>` : ''}
+        <div class="scf-kpis">
+          <div><small>Collected</small><strong class="in">${fmtCur(collected)}</strong><span>${conCount} contributor${conCount === 1 ? '' : 's'}</span></div>
+          <div><small>Spent</small><strong class="out">${fmtCur(spent)}</strong><span>${expCount} expense${expCount === 1 ? '' : 's'}</span></div>
+          <div><small>Net</small><strong class="${net < 0 ? 'out' : 'gold'}">${fmtCur(net)}</strong><span>${net > 0 ? 'surplus' : net < 0 ? 'shortfall' : 'balanced'}</span></div>
+          <div><small>Avg gift</small><strong>${conCount ? fmtCur(collected / conCount) : '—'}</strong><span>per contributor</span></div>
+          <div class="scf-kpi-budget"><small><span>Budget ${fmtCur(budget)}</span><b class="${pct > 100 ? 'out' : 'in'}">${budget > 0 ? `${Math.round(pct)}%` : '—'}</b></small>
+            <i class="${pct > 100 ? 'over' : ''}"><em style="width:${Math.min(100, pct)}%"></em></i>
+            <span>${budget > 0 ? (over > 0 ? `${fmtCur(over)} over budget` : `${fmtCur(-over)} left`) : 'No budget set'}</span></div>
+        </div>
+      </section>
+      <section class="scf-panel">
+        <div class="scf-tabs"><div role="tablist">${tabs}</div>${tab !== 'sum' ? `<button class="btn btn-p btn-sm scf-hide-m" onclick="${addAction}">${addLabel}</button>` : ''}</div>
+        ${body}
+      </section>
+      ${tab !== 'sum' ? `<button class="scf-fab" onclick="${addAction}">${addLabel}</button>` : ''}
+    </div>`;
+}
+
+function renderSocietyFunctionEntries(item, items, isCon, total) {
+  const id = Number(item.id);
+  const needle = String(_societyFunctionEntrySearch || '').trim().toLowerCase();
+  const banks = [...new Set([...(Array.isArray(item.bank_accounts) ? item.bank_accounts : []), ...items.map((entry) => entry.bank_name).filter(Boolean)])];
+  const modeOf = (entry) => String(entry.bank_name || '');
+  const countFor = (mode) => items.filter((entry) => mode === 'all' || (mode === '__unset' ? !modeOf(entry) : modeOf(entry) === mode)).length;
+  if (_societyFunctionMode !== 'all' && !countFor(_societyFunctionMode)) _societyFunctionMode = 'all';
+  const modes = ['all', ...banks, ...(items.some((entry) => !modeOf(entry)) ? ['__unset'] : [])].filter((mode) => mode === 'all' || countFor(mode));
+  const visible = items.filter((entry) => {
+    const mode = _societyFunctionMode;
+    if (mode !== 'all' && (mode === '__unset' ? modeOf(entry) : modeOf(entry) !== mode)) return false;
+    if (!needle) return true;
+    const fields = isCon
+      ? [entry.member_name, entry.outside_name, entry.unit_label, entry.phone_number, entry.outside_phone, entry.notes, entry.bank_name]
+      : [entry.title, entry.category, entry.notes, entry.bank_name];
+    return fields.some((value) => String(value || '').toLowerCase().includes(needle));
+  });
+  const dateOf = (entry) => String((isCon ? entry.contributed_on : entry.expense_date) || '');
+  const nameOf = (entry) => String((isCon ? (entry.member_name || entry.outside_name) : entry.title) || '');
+  visible.sort(_societyFunctionSort === 'amt'
+    ? (a, b) => Number(b.amount || 0) - Number(a.amount || 0)
+    : _societyFunctionSort === 'az'
+      ? (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: 'base' })
+      : (a, b) => dateOf(b).localeCompare(dateOf(a)) || Number(b.id || 0) - Number(a.id || 0));
+  const bankTone = (name) => {
+    if (!name) return 'unset';
+    const i = banks.indexOf(name);
+    return `b${(i < 0 ? 0 : i) % 5}`;
+  };
+  const chips = modes.map((mode) => {
+    const label = mode === 'all' ? 'All' : mode === '__unset' ? (isCon ? 'Not set' : 'Account not set') : mode;
+    return `<button type="button" aria-pressed="${_societyFunctionMode === mode}" onclick='setSocietyFunctionMode(${escHtml(JSON.stringify(mode))})'>${escHtml(label)} <span>${countFor(mode)}</span></button>`;
+  }).join('');
+  const rows = visible.map((entry) => {
+    const eid = Number(entry.id);
+    const outside = isCon && entry.contributor_type === 'outside';
+    const name = nameOf(entry) || '—';
+    const unit = isCon && !outside ? String(entry.unit_label || '') : '';
+    const tile = isCon ? (unit ? escHtml(unit.split(/[-\s]/)[0].slice(0, 3)) : escHtml(societyFunctionInitials(name))) : '₹';
+    const phone = isCon ? (entry.phone_number || entry.outside_phone || '') : '';
+    const sub = isCon
+      ? (outside ? ['Outside person', phone].filter(Boolean).join(' · ') : [unit ? `House ${unit}` : '', phone].filter(Boolean).join(' · '))
+      : [entry.category, entry.notes].filter(Boolean).join(' · ');
+    const dm = societyFunctionDayMonth(dateOf(entry));
+    const mode = entry.bank_name || 'Not set';
+    const edit = isCon ? `showSocietyFunctionContributorDropdownModal(${id}, ${eid})` : `showSocietyFunctionExpenseModal(${id}, ${eid})`;
+    const del = isCon ? `deleteSocietyFunctionContributor(${id}, ${eid})` : `deleteSocietyFunctionExpense(${id}, ${eid})`;
+    const attachment = !isCon && entry.attachment_path ? ` <button type="button" class="society-attachment-link" onclick='event.stopPropagation();showSocietyAttachmentViewer(${JSON.stringify(String(entry.attachment_path))}, ${JSON.stringify(String(entry.attachment_name || entry.title || "Attachment"))})'>Bill</button>` : '';
+    return `
+      <div class="scf-row">
+        <button type="button" class="scf-row-main" onclick="${edit}">
+          <span class="scf-tile ${isCon ? (outside ? 'outside' : 'member') : 'expense'}">${tile}</span>
+          <span class="scf-row-text"><b>${escHtml(name)}</b><small>${escHtml(sub || (isCon ? 'Member' : 'Expense'))}<span class="scf-m-only"> · ${escHtml(mode)} · ${escHtml(dm.short)}</span></small></span>
+        </button>
+        <span class="scf-hide-m"><span class="scf-pill ${bankTone(entry.bank_name)}">${escHtml(mode)}</span></span>
+        <span class="scf-hide-m scf-row-date">${escHtml(dm.short)}${attachment}</span>
+        <strong class="${isCon ? 'in' : 'out'}">${fmtCur(entry.amount || 0)}</strong>
+        <span class="scf-row-acts scf-hide-m">
+          <button type="button" title="Edit" aria-label="Edit ${escHtml(name)}" onclick="${edit}">✎</button>
+          <button type="button" class="scf-danger" title="Delete" aria-label="Delete ${escHtml(name)}" onclick="${del}">🗑</button>
+        </span>
+      </div>`;
+  }).join('');
+  const sum = visible.reduce((acc, entry) => acc + Number(entry.amount || 0), 0);
+  return `
+    <div class="scf-filter">
+      <label class="scf-search"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="search" value="${escHtml(_societyFunctionEntrySearch)}" oninput="setSocietyFunctionEntrySearch(this.value)" placeholder="${isCon ? 'Search name, house or phone' : 'Search expense'}" aria-label="Search"></label>
+      <select class="scf-sort" aria-label="Sort" onchange="setSocietyFunctionSort(this.value)">
+        <option value="date" ${_societyFunctionSort === 'date' ? 'selected' : ''}>Newest</option>
+        <option value="amt" ${_societyFunctionSort === 'amt' ? 'selected' : ''}>Biggest</option>
+        <option value="az" ${_societyFunctionSort === 'az' ? 'selected' : ''}>A–Z</option>
+      </select>
+      ${modes.length > 1 ? `<div class="scf-chips">${chips}</div>` : ''}
+    </div>
+    <div class="scf-row scf-row-head scf-hide-m"><span>${isCon ? 'CONTRIBUTOR' : 'EXPENSE'}</span><span>${isCon ? 'RECEIVED IN' : 'PAID FROM'}</span><span>DATE</span><span>AMOUNT</span><span></span></div>
+    ${rows || `<div class="scf-empty flat">${items.length ? 'Nothing matches.' : (isCon ? 'No contributors yet.' : 'No expenses yet.')}</div>`}
+    <div class="scf-list-foot"><span>Showing ${visible.length} of ${total}</span><strong>${fmtCur(sum)}</strong></div>`;
+}
+
+function renderSocietyFunctionSummary(item, contributors, expenses) {
+  if (!contributors.length && !expenses.length) return '<div class="scf-empty flat">Charts appear once this function has contributors or expenses.</div>';
+  const listedC = contributors.reduce((acc, entry) => acc + Number(entry.amount || 0), 0);
+  const banks = [...new Set([...(Array.isArray(item.bank_accounts) ? item.bank_accounts : []), ...contributors.map((e) => e.bank_name), ...expenses.map((e) => e.bank_name)].filter(Boolean))];
+  const keys = [...banks, ''];
+  const colorVar = (key) => key ? `var(--scf-c${banks.indexOf(key) % 5})` : 'var(--scf-c5)';
+  const label = (key) => key || 'Not set';
+  const byMode = keys.map((key) => ({ key, v: contributors.filter((e) => (e.bank_name || '') === key).reduce((acc, e) => acc + Number(e.amount || 0), 0) })).filter((row) => row.v > 0);
+  let cum = 0;
+  const conic = byMode.map((row) => { const start = cum; cum += listedC ? row.v / listedC * 100 : 0; return `${colorVar(row.key)} ${start.toFixed(2)}% ${cum.toFixed(2)}%`; }).join(', ') || 'var(--scf-track) 0 100%';
+  const donut = byMode.map((row) => `<div class="scf-legend"><i style="background:${colorVar(row.key)}"></i><span>${escHtml(label(row.key))}</span><em>${listedC ? Math.round(row.v / listedC * 100) : 0}%</em><strong>${fmtCur(row.v)}</strong></div>`).join('');
+  const accts = keys.map((key) => ({
+    key,
+    i: contributors.filter((e) => (e.bank_name || '') === key).reduce((acc, e) => acc + Number(e.amount || 0), 0),
+    o: expenses.filter((e) => (e.bank_name || '') === key).reduce((acc, e) => acc + Number(e.amount || 0), 0),
+  })).filter((row) => row.i || row.o);
+  const ioMax = Math.max(1, ...accts.map((row) => Math.max(row.i, row.o)));
+  const io = accts.map((row) => `
+    <div class="scf-io"><span>${escHtml(label(row.key))}</span>
+      <span><i title="In ${escHtml(fmtCur(row.i))}"><em class="in" style="width:${row.i / ioMax * 100}%"></em></i><i title="Out ${escHtml(fmtCur(row.o))}"><em class="out" style="width:${row.o / ioMax * 100}%"></em></i></span>
+      <strong class="${row.i - row.o < 0 ? 'out' : 'in'}">${fmtCur(row.i - row.o)}</strong></div>`).join('');
+  const dayMap = {};
+  contributors.forEach((e) => { const k = String(e.contributed_on || '').slice(0, 10); if (k) dayMap[k] = (dayMap[k] || 0) + Number(e.amount || 0); });
+  const dayKeys = Object.keys(dayMap).sort().slice(-14);
+  const dayMax = Math.max(1, ...dayKeys.map((k) => dayMap[k]));
+  const peakKey = dayKeys.reduce((best, k) => (dayMap[k] > (dayMap[best] || 0) ? k : best), dayKeys[0]);
+  const kf = (v) => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v)));
+  const days = dayKeys.map((k) => `<span title="${escHtml(fmtDate(k))} · ${escHtml(fmtCur(dayMap[k]))}"><em>${kf(dayMap[k])}</em><i class="${k === peakKey ? 'peak' : ''}" style="height:${Math.max(4, dayMap[k] / dayMax * 64)}px"></i><small>${Number(k.slice(8))}</small></span>`).join('');
+  const members = contributors.filter((e) => e.contributor_type !== 'outside');
+  const outside = contributors.filter((e) => e.contributor_type === 'outside');
+  const mv = members.reduce((acc, e) => acc + Number(e.amount || 0), 0);
+  const ov = outside.reduce((acc, e) => acc + Number(e.amount || 0), 0);
+  const memberUnits = new Set(members.map((e) => e.member_id).filter(Boolean)).size;
+  const totalUnits = Number(_societyDetail?.totals?.member_count || (_societyDetail?.members || []).length || 0);
+  const top = [...contributors].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)).slice(0, 5);
+  const big = [...expenses].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)).slice(0, 5);
+  const topMax = Number(top[0]?.amount || 1);
+  const bigMax = Number(big[0]?.amount || 1);
+  const rank = (rows, max, cls, nameFn) => rows.map((e) => `<div class="scf-rank"><span><span>${escHtml(nameFn(e))}</span><strong class="${cls}">${fmtCur(e.amount || 0)}</strong></span><i><em class="${cls}" style="width:${Number(e.amount || 0) / max * 100}%"></em></i></div>`).join('') || '<small>None yet</small>';
+  return `
+    <div class="scf-sum">
+      <div class="scf-sc"><div class="scf-st">Collected by account<strong class="in">${fmtCur(listedC)}</strong></div>
+        <div class="scf-donut-wrap"><span class="scf-donut" style="background:conic-gradient(${conic})"><span><b>${contributors.length}</b><small>entries</small></span></span><div>${donut || '<small>No contributions yet</small>'}</div></div></div>
+      <div class="scf-sc"><div class="scf-st">In vs out by account<span class="scf-key"><i class="in"></i>in <i class="out"></i>out</span></div>${io}<small>Right column is net per account.</small></div>
+      <div class="scf-sc"><div class="scf-st">Collection by day<small>${peakKey ? `peak ${escHtml(societyFunctionDayMonth(peakKey).short)}` : ''}</small></div>
+        ${dayKeys.length ? `<div class="scf-days">${days}</div>` : '<small>No dated contributions yet</small>'}</div>
+      <div class="scf-sc"><div class="scf-st">Who gave</div>
+        <div class="scf-split"><i style="width:${mv + ov ? mv / (mv + ov) * 100 : 0}%"></i></div>
+        <div class="scf-who"><span class="in"><small>Members · ${members.length}</small><strong>${fmtCur(mv)}</strong></span><span class="gold"><small>Outside · ${outside.length}</small><strong>${fmtCur(ov)}</strong></span></div>
+        <small>${memberUnits}${totalUnits ? ` of ${totalUnits}` : ''} houses gave</small></div>
+      <div class="scf-sc"><div class="scf-st">Top contributors</div>${rank(top, topMax, 'in', (e) => [e.member_name || e.outside_name, e.contributor_type === 'outside' ? '' : e.unit_label].filter(Boolean).join(' · '))}</div>
+      <div class="scf-sc"><div class="scf-st">Biggest expenses</div>${rank(big, bigMax, 'out', (e) => e.title || 'Expense')}</div>
     </div>`;
 }
 
@@ -14406,31 +14644,6 @@ function renderSocietiesPage() {
     const overallBalanceTotal = Number(selected.totals?.overall_balance || 0);
     const scopeExpenses = isAllTime ? (selected.expenses || []) : (selected.month_expenses || []);
     const scopeExpenseRows = scopeExpenses.filter((entry) => normalizeSocietyEntryTypeClient(entry?.entry_type || 'expense') === 'expense');
-    const scopeExpenseTotal = scopeExpenseRows.reduce((sum, entry) => sum + societyEntryTypeAmount(entry), 0);
-    const reportRows = (selected.month_summary || []).map((row) => `
-      <tr>
-        <td>${escHtml(societyMonthLabel(row.month_key))}</td>
-        <td>${row.paid_count}/${Number(selected.totals?.member_count || 0)}</td>
-        <td style="color:var(--green);font-weight:700">${fmtCur(row.collected || 0)}</td>
-        <td style="color:var(--red);font-weight:700">${fmtCur(row.spent || 0)}</td>
-        <td style="font-weight:700;color:${Number(row.balance || 0) >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtCur(row.balance || 0)}</td>
-        <td style="font-weight:700;color:var(--green)">${fmtCur(row.balance_adjustment || 0)}</td>
-      </tr>`).join('');
-    const allTimeMax = Math.max(1, ...(selected.month_summary || []).flatMap((row) => [Number(row.collected || 0), Number(row.spent || 0)]));
-    const chartBars = (selected.month_summary || []).map((row) => {
-      const collectPct = Math.max(0, Math.round((Number(row.collected || 0) / allTimeMax) * 100));
-      const spendPct = Math.max(0, Math.round((Number(row.spent || 0) / allTimeMax) * 100));
-      return `
-        <div style="display:grid;grid-template-columns:1fr;align-items:end;justify-items:center;gap:8px;min-width:140px">
-          <div style="width:100%;display:flex;align-items:flex-end;justify-content:center;gap:14px;height:180px">
-            <div title="Collected ${fmtCur(row.collected || 0)}" style="width:44px;height:${collectPct}%;min-height:${Number(row.collected || 0) > 0 ? '2px' : '0px'};border-radius:10px 10px 4px 4px;background:#1b5e3f"></div>
-            <div title="Expenses ${fmtCur(row.spent || 0)}" style="width:44px;height:${spendPct}%;min-height:${Number(row.spent || 0) > 0 ? '2px' : '0px'};border-radius:10px 10px 4px 4px;background:#d97706"></div>
-          </div>
-          <div style="font-size:12px;font-weight:700;color:var(--t2)">${escHtml(societyMonthLabel(row.month_key))}</div>
-        </div>`;
-    }).join('');
-
-
     const showMapPermission = selected.society?.show_map_in_portal !== false;
     if (!showMapPermission && _societyMembersView === 'map') _societyMembersView = 'list';
     const tabsHtml = [
@@ -14629,169 +14842,9 @@ function renderSocietiesPage() {
         </div>
       </div>`;
 
-    const expensesSection = () => `
-      <div class="card" style="padding:0;overflow:hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid var(--border-l)">
-          <div>
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">Society Expenses</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">${isAllTime ? 'Recorded from start till today' : `Recorded for ${escHtml(monthLabel)}`}</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input class="fi" type="search" placeholder="Search expenses" style="max-width:195px" oninput="filterSocietyExpenseRows(this.value)">
-            <button class="btn btn-s btn-sm" onclick="showSocietyExcelImportModal('expenses')">Import Excel</button>
-            <button class="btn btn-p btn-sm" onclick="showSocietyExpenseModal()">+ Add Expense</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Paid by</th><th style="text-align:right">Amount</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${scopeExpenseRows.length ? scopeExpenseRows.map((expense) => `
-                <tr data-amount="${Number(societyEntryTypeAmount(expense))}">
-                  <td>${fmtDate(expense.expense_date)}</td>
-                  <td>
-                    <b>${escHtml(expense.title)}</b>
-                    ${expense.notes ? `<small>${escHtml(expense.notes)}</small>` : ''}
-                    <div style="font-size:11px;color:var(--t3);margin-top:4px">${societyEntryTypeLabel(expense.entry_type)}${expense.attachment_path ? ` · <button type="button" class="society-attachment-link" onclick='showSocietyAttachmentViewer(${JSON.stringify(String(expense.attachment_path || ''))}, ${JSON.stringify(String(expense.attachment_name || expense.title || 'Attachment'))})'>Attachment</button> · ${expense.show_attachment_in_portal !== false ? 'Visible in portal' : 'Hidden in portal'}` : ''}</div>
-                  </td>
-                  <td>${expense.category ? `<span class="badge" style="background:#fff2cf;color:#b66a05">${escHtml(expense.category)}</span>` : '-'}</td>
-                  <td>${expense.paid_by_member_name ? escHtml(expense.paid_by_member_name) : '-'}</td>
-                  <td style="text-align:right;font-weight:900;color:${normalizeSocietyEntryTypeClient(expense.entry_type || 'expense') === 'balance_add' ? 'var(--green)' : 'var(--red)'}">${fmtCur(societyEntryTypeAmount(expense))}</td>
-                  <td style="white-space:nowrap">
-                    <button class="trip-icon-btn" title="Edit Expense" aria-label="Edit Expense" onclick="showSocietyExpenseModal(${Number(expense.id)})"><span class="trip-icon-btn-glyph">&#9998;</span></button>
-                    <button class="trip-icon-btn danger" title="Delete Expense" aria-label="Delete Expense" onclick="deleteSocietyExpense(${Number(expense.id)})"><span class="trip-icon-btn-glyph">&#128465;</span></button>
-                  </td>
-                </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--t3)">No society expenses ${isAllTime ? 'yet' : 'in this month'}.</td></tr>`}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="4" style="text-align:right;color:var(--t3)">${isAllTime ? 'Total till today' : 'Total this month'}</td>
-                <td style="text-align:right;font-weight:900;color:var(--red)">${fmtCur(scopeExpenseTotal)}</td>
-                <td></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>`;
-
-    const balancesSection = () => `
-      <div class="card" style="padding:0;overflow:hidden">
-        <div style="padding:20px 22px;border-bottom:1px solid var(--border-l);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-          <div>
-            <div style="font-size:16px;font-weight:900;color:var(--t1)">Member Ledger</div>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">Track how much each member is owed, what has been settled, and the remaining balance</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-p btn-sm" onclick="showSocietyExpenseModal(null, { entry_type: 'balance_add', force_entry_type: 'balance_add' })">+ Add Balance Entry</button>
-          </div>
-        </div>
-        <div class="sc-totals">
-          <div><small>Owed to members</small><strong>${fmtCur(selected.totals?.member_owed_gross_total || 0)}</strong></div>
-          <div><small>Settled</small><strong>${fmtCur(selected.totals?.member_settled_total || 0)}</strong></div>
-          <div><small>Still to pay</small><strong>${fmtCur(selected.totals?.member_owed_total || 0)}</strong></div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Member</th><th>Unit</th><th style="text-align:right">Gross Owed</th><th style="text-align:right">Settled</th><th style="text-align:right">Remaining</th><th class="td-m" style="text-align:right">Expense Count</th><th>Actions</th></tr></thead>
-            <tbody>
-              ${(selected.member_balances || []).length ? selected.member_balances.map((row) => `
-                <tr>
-                  <td>
-                    <strong>${escHtml(row.member_name || 'Member')}</strong>
-                    <div style="font-size:11px;color:var(--t3);margin-top:4px">${Number(row.settlement_count || 0)} settlement${Number(row.settlement_count || 0) === 1 ? '' : 's'}</div>
-                  </td>
-                  <td>${escHtml(row.unit_label || '-')}</td>
-                  <td style="text-align:right;font-weight:900;color:var(--green)">${fmtCur(row.amount || 0)}</td>
-                  <td style="text-align:right;font-weight:900;color:${Number(row.settled_amount || 0) > 0 ? 'var(--t1)' : 'var(--t3)'}">${fmtCur(row.settled_amount || 0)}</td>
-                  <td style="text-align:right;font-weight:900;color:${Number(row.remaining_amount || 0) > 0 ? 'var(--red)' : 'var(--green)'}">${fmtCur(row.remaining_amount || 0)}</td>
-                  <td class="td-m" style="text-align:right">${Number(row.expense_count || 0)}</td>
-                  <td style="white-space:nowrap">
-                    <button class="trip-icon-btn" title="View Ledger" aria-label="View Ledger" onclick="showSocietyMemberLedgerModal(${Number(row.member_id)})"><span class="trip-icon-btn-glyph">&#128221;</span></button>
-                    <button class="trip-icon-btn" title="Add Settlement" aria-label="Add Settlement" onclick="showSocietyMemberLedgerModal(${Number(row.member_id)})"><span class="trip-icon-btn-glyph">&#8377;</span></button>
-                  </td>
-                </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--t3)">No member balances yet.</td></tr>'}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="2" style="text-align:right;color:var(--t3)">Gross owed</td>
-                <td style="text-align:right;font-weight:900;color:var(--green)">${fmtCur(Number(selected.totals?.member_owed_gross_total || 0))}</td>
-                <td style="text-align:right;font-weight:900;color:${Number(selected.totals?.member_settled_total || 0) > 0 ? 'var(--t1)' : 'var(--t3)'}">${fmtCur(Number(selected.totals?.member_settled_total || 0))}</td>
-                <td style="text-align:right;font-weight:900;color:${Number(selected.totals?.member_owed_total || 0) > 0 ? 'var(--red)' : 'var(--green)'}">${fmtCur(Number(selected.totals?.member_owed_total || 0))}</td>
-                <td class="td-m"></td>
-                <td></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        <div style="padding:18px 22px;border-top:1px solid var(--border-l)">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-            <div>
-              <div style="font-size:14px;font-weight:900;color:var(--t1)">Bank Balance Adjustments</div>
-              <div style="font-size:12px;color:var(--t3);margin-top:4px">Top-ups and deductions that change the society balance</div>
-            </div>
-            <div style="font-size:12px;color:var(--t3)">Net adjustment: <strong style="color:${Number(selected.totals?.overall_balance_adjustment || 0) >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtCur(Number(selected.totals?.overall_balance_adjustment || 0))}</strong></div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Date</th><th>Title</th><th>Type</th><th style="text-align:right">Amount</th></tr></thead>
-              <tbody>
-                ${(selected.balance_entries || []).length ? selected.balance_entries.map((entry) => `
-                  <tr>
-                    <td>${fmtDate(entry.expense_date)}</td>
-                    <td><strong>${escHtml(entry.title || 'Balance Entry')}</strong>${entry.notes ? `<div style="font-size:11px;color:var(--t3);margin-top:4px">${escHtml(entry.notes)}</div>` : ''}</td>
-                    <td><span class="badge" style="${societyEntryTypeBadge(entry.entry_type)}">${societyEntryTypeLabel(entry.entry_type)}</span></td>
-                    <td style="text-align:right;font-weight:900;color:${normalizeSocietyEntryTypeClient(entry.entry_type || 'expense') === 'balance_add' ? 'var(--green)' : 'var(--red)'}">${fmtCur(societyEntryTypeAmount(entry))}</td>
-                  </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--t3)">No bank balance adjustments yet.</td></tr>'}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>`;
-
-    const reportSection = () => `
-      <div class="card" style="padding:0;overflow:hidden">
-        <div style="padding:18px 22px;border-bottom:1px solid var(--border-l);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-          <div>
-            <h2>Collection vs expenses</h2>
-            <div style="font-size:12px;color:var(--t3);margin-top:4px">Full history of collections and expenses</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-s btn-sm" onclick="showSocietyCustomPdfModal()">Custom PDF</button>
-            <button class="btn btn-s btn-sm" onclick="downloadSocietyReportPdf()">Report PDF</button>
-          </div>
-        </div>
-        <div class="sc-totals">
-          <div><small>Total collected</small><strong>${fmtCur(selected.totals?.overall_collected || 0)}</strong></div>
-          <div><small>Total expenses</small><strong class="sc-red">${fmtCur(selected.totals?.overall_spent || 0)}</strong></div>
-          <div><small>Net balance</small><strong>${fmtCur(selected.totals?.overall_balance || 0)}</strong></div>
-          <div><small>Owed to members</small><strong>${fmtCur(selected.totals?.member_owed_total || 0)}</strong></div>
-        </div>
-        <div style="padding:18px 18px 8px">
-          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:20px;overflow:auto;padding:18px 8px 10px;border-top:1px solid var(--border-l);border-bottom:1px solid var(--border-l)">
-            ${chartBars || '<div style="padding:22px;color:var(--t3)">No monthly report data yet.</div>'}
-          </div>
-          <div style="display:flex;gap:16px;justify-content:center;font-size:13px;color:var(--t2);margin-top:14px">
-            <span><span style="display:inline-block;width:10px;height:10px;background:#248f5b;border-radius:2px;margin-right:6px"></span>Collected</span>
-            <span><span style="display:inline-block;width:10px;height:10px;background:#d97706;border-radius:2px;margin-right:6px"></span>Expenses</span>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Month</th><th>Paid Members</th><th>Collected</th><th>Expenses</th><th>Balance</th><th>Adjustment</th></tr></thead>
-            <tbody>${reportRows || '<tr><td colspan="6" style="text-align:center;color:var(--t3)">No report data available.</td></tr>'}</tbody>
-            <tfoot>
-              <tr style="background:#edf8f1">
-                <td style="font-weight:900">All Time</td>
-                <td>—</td>
-                <td style="font-weight:900;color:var(--green)">${fmtCur(selected.totals?.overall_collected || 0)}</td>
-                <td style="font-weight:900;color:var(--red)">${fmtCur(selected.totals?.overall_spent || 0)}</td>
-                <td style="font-weight:900;color:${Number(selected.totals?.overall_balance || 0) >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtCur(selected.totals?.overall_balance || 0)}</td>
-                <td style="font-weight:900;color:var(--green)">${fmtCur(selected.totals?.overall_balance_adjustment || 0)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>`;
+    const expensesSection = () => renderSocietyExpensesSection(selected);
+    const balancesSection = () => renderSocietyBalancesSection(selected);
+    const reportSection = () => renderSocietyReportSection(selected);
 
     const requestsSection = () => `
       <div class="card" style="padding:0;overflow:hidden">
@@ -15345,8 +15398,8 @@ function showSocietyExpenseModal(expenseId = null, defaults = {}) {
       ${forcedEntryType ? `<div style="margin-top:-2px;font-size:12px;color:var(--t3)">Opened from balance flow. Default type is ${escHtml(societyEntryTypeLabel(forcedEntryType))}.</div>` : ''}
       <label class="fl">Date *<input class="fi" type="date" id="societyExpenseDate" value="${escHtml(normalizeInputDate(expense.expense_date) || todayStr())}"></label>
       <label class="fl">Amount *<input class="fi" type="number" step="0.01" min="0.01" id="societyExpenseAmount" value="${escHtml(String(expense.amount || ''))}"></label>
-      <label class="fl full">Title *<input class="fi" id="societyExpenseTitle" value="${escHtml(expense.title || '')}" placeholder="e.g. Security Guard Salary"></label>
-      <label class="fl">Category<input class="fi" id="societyExpenseCategory" value="${escHtml(expense.category || '')}" placeholder="e.g. Salary, Repair"></label>
+      <label class="fl full">Title *<input class="fi" id="societyExpenseTitle" value="${escHtml(expense.title || defaults.title || '')}" placeholder="e.g. Security Guard Salary"></label>
+      <label class="fl">Category<input class="fi" id="societyExpenseCategory" value="${escHtml(expense.category || defaults.category || '')}" placeholder="e.g. Salary, Repair"></label>
       <label class="fl">Paid By Member
         <select class="fi" id="societyExpensePaidByMember">
           ${memberOptions}
@@ -15442,6 +15495,260 @@ async function saveSocietyExpense(expenseId = null) {
   _societyExpenseDraftForcedType = '';
   toast(expenseId ? `${societyEntryTypeLabel(normalizedEntryType)} updated` : `${societyEntryTypeLabel(normalizedEntryType)} added`, 'success');
   await loadSocieties();
+}
+
+// ── Society money tabs: expenses, balances, report ─────────────────────────
+let _societyExpenseCat = 'all';
+let _societyExpenseSearch = '';
+let _societyReportRange = 'all';
+let _societyReportSel = '';
+
+function setSocietyExpenseCat(value) { _societyExpenseCat = String(value || 'all'); renderSocietiesPage(); }
+function setSocietyExpenseSearch(value) { _societyExpenseSearch = String(value || ''); renderSocietiesPage(); }
+function setSocietyReportRange(value) { _societyReportRange = String(value || 'all'); _societyReportSel = ''; renderSocietiesPage(); }
+function setSocietyReportSel(value) { _societyReportSel = String(value || ''); renderSocietiesPage(); }
+
+const SCM_KNOWN_CATS = { salary: 1, utilities: 3, electricity: 3, water: 3, cleaning: 4, garbage: 4, garden: 0, repair: 5, maintenance: 5, event: 2, festival: 2 };
+function societyExpenseCatTone(category) {
+  const key = String(category || '').trim().toLowerCase();
+  if (!key) return 6;
+  if (SCM_KNOWN_CATS[key] != null) return SCM_KNOWN_CATS[key];
+  let hash = 0;
+  for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return hash % 6;
+}
+
+function societyMoneyIcon(path, size = 14) {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+}
+
+function societyMoneyInitials(name) {
+  return String(name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0] || '').join('').toUpperCase() || '?';
+}
+
+function renderSocietyExpensesSection(selected) {
+  const isAllTime = _societyRange === 'all';
+  const monthLabel = societyMonthLabel(_societyMonth);
+  const scope = isAllTime ? (selected.expenses || []) : (selected.month_expenses || []);
+  const rows = scope.filter(entry => normalizeSocietyEntryTypeClient(entry?.entry_type || 'expense') === 'expense');
+  const members = Array.isArray(selected.members) ? selected.members : [];
+  const unitOf = (id) => members.find(m => String(m.id) === String(id))?.unit_label || '';
+  const total = rows.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+  const catMap = new Map();
+  rows.forEach(entry => {
+    const cat = String(entry.category || '').trim() || 'Other';
+    catMap.set(cat, (catMap.get(cat) || 0) + Number(entry.amount || 0));
+  });
+  const cats = [...catMap.entries()].sort((a, b) => b[1] - a[1]);
+  const activeCat = _societyExpenseCat !== 'all' && catMap.has(_societyExpenseCat) ? _societyExpenseCat : 'all';
+  const needle = _societyExpenseSearch.trim().toLowerCase();
+  const shown = rows
+    .filter(entry => activeCat === 'all' || (String(entry.category || '').trim() || 'Other') === activeCat)
+    .filter(entry => !needle || [entry.title, entry.category, entry.notes, entry.paid_by_member_name, fmtDate(entry.expense_date)]
+      .some(value => String(value || '').toLowerCase().includes(needle)))
+    .sort((a, b) => String(b.expense_date || '').localeCompare(String(a.expense_date || '')) || Number(b.amount || 0) - Number(a.amount || 0));
+  const shownTotal = shown.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+  const seg = total > 0 ? cats.map(([cat, value]) => `<i class="scm-c${societyExpenseCatTone(cat === 'Other' ? '' : cat)}" style="width:${(value * 100 / total).toFixed(2)}%" title="${escHtml(cat)} ${escHtml(fmtCur(value))}"></i>`).join('') : '';
+  const chips = cats.length ? [['all', total], ...cats].map(([cat, value]) => {
+    const on = cat === activeCat;
+    const tone = cat === 'all' ? 'all' : societyExpenseCatTone(cat === 'Other' ? '' : cat);
+    return `<button type="button" class="scm-chip${on ? ' on' : ''}" aria-pressed="${on}" onclick='setSocietyExpenseCat(${JSON.stringify(cat)})'><span class="scm-dot scm-c${tone}"></span>${cat === 'all' ? 'All' : escHtml(cat)}<b>${escHtml(fmtCur(value))}</b></button>`;
+  }).join('') : '';
+  const quick = [['Security guard salary', 'Salary'], ['Electricity bill', 'Utilities'], ['Garbage collection', 'Cleaning'], ['Repair', 'Repair']]
+    .map(([title, category]) => `<button type="button" class="scm-quick" onclick='showSocietyExpenseModal(null, ${JSON.stringify({ title, category })})'>+ ${escHtml(title)}</button>`).join('');
+  const rowHtml = shown.map(entry => {
+    const date = String(entry.expense_date || '').slice(0, 10).split('-');
+    const monthShort = date[1] ? ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][Number(date[1]) - 1] || '' : '';
+    const cat = String(entry.category || '').trim();
+    const tone = societyExpenseCatTone(cat);
+    const payer = entry.paid_by_member_name ? `${entry.paid_by_member_name}${unitOf(entry.paid_by_member_id) ? ` · ${unitOf(entry.paid_by_member_id)}` : ''}` : 'Society fund';
+    const attach = entry.attachment_path
+      ? `<button type="button" class="scm-attach" title="View receipt${entry.show_attachment_in_portal === false ? ' (hidden in portal)' : ''}" aria-label="View receipt" onclick='event.stopPropagation();showSocietyAttachmentViewer(${JSON.stringify(String(entry.attachment_path || ''))}, ${JSON.stringify(String(entry.attachment_name || entry.title || 'Attachment'))})'>${societyMoneyIcon('M21 11l-9 9a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8', 12)}</button>`
+      : '';
+    return `
+      <div class="scm-erow scm-row">
+        <span class="scm-date"><b>${escHtml(String(Number(date[2] || 0) || ''))}</b><small>${escHtml(monthShort)}</small></span>
+        <div class="scm-title" role="button" tabindex="0" onclick="showSocietyExpenseModal(${Number(entry.id)})">
+          <span class="scm-title-line"><span>${escHtml(entry.title || 'Expense')}</span>${attach}</span>
+          <small><span class="scm-m-only"><b class="scm-t${tone}">${escHtml(cat || 'Other')}</b> · ${escHtml(payer)}</span><span class="scm-hide-m">${escHtml(entry.notes || fmtDate(entry.expense_date))}</span></small>
+        </div>
+        <span class="scm-hide-m"><span class="scm-pill scm-c${tone}-soft">${escHtml(cat || 'Other')}</span></span>
+        <span class="scm-hide-m scm-payer"><span class="scm-av${entry.paid_by_member_name ? '' : ' fund'}">${entry.paid_by_member_name ? escHtml(societyMoneyInitials(entry.paid_by_member_name)) : '₹'}</span><span>${escHtml(payer)}</span></span>
+        <b class="scm-amt scm-red">${escHtml(fmtCur(entry.amount || 0))}</b>
+        <span class="scm-ract scm-hide-m">
+          <button type="button" class="scm-ib" title="Edit" aria-label="Edit ${escHtml(entry.title || 'expense')}" onclick="showSocietyExpenseModal(${Number(entry.id)})">${societyMoneyIcon('M4 20h4L19 9l-4-4L4 16z M14 6l4 4', 13)}</button>
+          <button type="button" class="scm-ib danger" title="Delete" aria-label="Delete ${escHtml(entry.title || 'expense')}" onclick="deleteSocietyExpense(${Number(entry.id)})">${societyMoneyIcon('M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13', 13)}</button>
+        </span>
+      </div>`;
+  }).join('');
+  return `
+    <div class="scm-card">
+      <div class="scm-bar">
+        <div class="scm-head"><h3>Society expenses</h3><small>${escHtml(isAllTime ? 'All time' : monthLabel)} · ${rows.length} entr${rows.length === 1 ? 'y' : 'ies'} · ${escHtml(fmtCur(total))}</small></div>
+        <label class="scm-search">${societyMoneyIcon('M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14z M20 20l-3.5-3.5', 13)}<input type="search" aria-label="Search expenses" placeholder="Search title, category or member" value="${escHtml(_societyExpenseSearch)}" oninput="setSocietyExpenseSearch(this.value)"></label>
+        <button type="button" class="scm-btn ghost" onclick="showSocietyExcelImportModal('expenses')">${societyMoneyIcon('M4 4h16v16H4z M4 10h16 M10 4v16', 13)}<span>Import Excel</span></button>
+        <button type="button" class="scm-btn ghost" onclick="downloadSocietyExpensesPdf()">${societyMoneyIcon('M6 3h9l4 4v14H6z M9 12h7 M9 16h7', 13)}<span>PDF</span></button>
+        <button type="button" class="scm-btn primary scm-hide-m" onclick="showSocietyExpenseModal()">+ Add expense</button>
+      </div>
+      ${cats.length ? `<div class="scm-cats"><div class="scm-seg">${seg}</div><div class="scm-chips">${chips}</div></div>` : ''}
+      <div class="scm-erow scm-th scm-hide-m"><span>DATE</span><span>EXPENSE</span><span>CATEGORY</span><span>PAID BY</span><span style="text-align:right">AMOUNT</span><span></span></div>
+      ${rowHtml || `<div class="scm-empty"><span>${rows.length ? 'Nothing matches your search.' : `No expenses recorded ${isAllTime ? 'yet' : `for ${escHtml(monthLabel)}`}.`}</span>${rows.length ? '' : `<div>${quick}</div>`}</div>`}
+      <div class="scm-foot"><span>${needle || activeCat !== 'all' ? 'Filtered total' : (isAllTime ? 'Total till today' : `Total ${escHtml(monthLabel)}`)}</span><b class="scm-red">${escHtml(fmtCur(shownTotal))}</b></div>
+    </div>
+    <button type="button" class="scm-fab" onclick="showSocietyExpenseModal()">+ Expense</button>`;
+}
+
+function renderSocietyBalancesSection(selected) {
+  const totals = selected.totals || {};
+  const owed = Number(totals.member_owed_gross_total || 0);
+  const settled = Number(totals.member_settled_total || 0);
+  const left = Number(totals.member_owed_total || 0);
+  const pct = owed > 0 ? Math.min(100, settled * 100 / owed) : 0;
+  const rows = Array.isArray(selected.member_balances) ? selected.member_balances : [];
+  const adjustments = Array.isArray(selected.balance_entries) ? selected.balance_entries : [];
+  const adjNet = Number(totals.overall_balance_adjustment || 0);
+  const rowHtml = rows.map(row => {
+    const gross = Number(row.amount || 0);
+    const paid = Number(row.settled_amount || 0);
+    const remaining = Number(row.remaining_amount || 0);
+    const p = gross > 0 ? Math.min(100, paid * 100 / gross) : 0;
+    const count = Number(row.settlement_count || 0);
+    const id = Number(row.member_id);
+    return `
+      <div class="scm-brow scm-row">
+        <button type="button" class="scm-member" onclick="showSocietyMemberLedgerModal(${id})">
+          <span class="scm-av big">${escHtml(societyMoneyInitials(row.member_name))}</span>
+          <span><b>${escHtml(row.member_name || 'Member')}</b><small><span class="scm-m-only">House ${escHtml(row.unit_label || '-')} · </span>${count} settlement${count === 1 ? '' : 's'}<span class="scm-m-only"> · ${Number(row.expense_count || 0)} exp.</span></small></span>
+        </button>
+        <span class="scm-hide-m scm-mono">${escHtml(row.unit_label || '-')}</span>
+        <span class="scm-prog"><span class="scm-track"><i class="${p >= 100 ? 'done' : 'part'}" style="width:${p.toFixed(1)}%"></i></span><small>${escHtml(fmtCur(paid))} of ${escHtml(fmtCur(gross))}</small></span>
+        <span class="scm-rem"><span class="scm-pill ${remaining > 0 ? 'due' : 'ok'}">${remaining > 0 ? `${escHtml(fmtCur(remaining))} due` : '✓ Settled'}</span></span>
+        <span class="scm-hide-m scm-mono" style="text-align:center">${Number(row.expense_count || 0)}</span>
+        <span class="scm-hide-m scm-acts">
+          <button type="button" class="scm-ib" title="Ledger" aria-label="Ledger for ${escHtml(row.member_name || 'member')}" onclick="showSocietyMemberLedgerModal(${id})">${societyMoneyIcon('M6 3h9l4 4v14H6z M9 11h7 M9 15h7', 14)}</button>
+          <button type="button" class="scm-ib pri" title="Record settlement" aria-label="Settle ${escHtml(row.member_name || 'member')}" onclick="showSocietyMemberLedgerModal(${id})">₹</button>
+        </span>
+      </div>`;
+  }).join('');
+  const adjHtml = adjustments.map(entry => {
+    const up = normalizeSocietyEntryTypeClient(entry.entry_type) === 'balance_add';
+    const value = Math.abs(Number(entry.amount || 0));
+    return `
+      <div class="scm-adj scm-row">
+        <span class="scm-sign ${up ? 'up' : 'down'}">${up ? '+' : '−'}</span>
+        <button type="button" class="scm-title" onclick="showSocietyExpenseModal(${Number(entry.id)})"><span class="scm-title-line"><span>${escHtml(entry.title || 'Balance entry')}</span></span><small>${escHtml(fmtDate(entry.expense_date))} · ${up ? 'Top-up' : 'Deduction'}${entry.notes ? ` · ${escHtml(entry.notes)}` : ''}</small></button>
+        <b class="scm-amt ${up ? 'scm-green' : 'scm-red'}">${up ? '+' : '−'}${escHtml(fmtCur(value))}</b>
+        <button type="button" class="scm-ib danger scm-ract" title="Delete" aria-label="Delete ${escHtml(entry.title || 'adjustment')}" onclick="deleteSocietyExpense(${Number(entry.id)})">${societyMoneyIcon('M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13', 13)}</button>
+      </div>`;
+  }).join('');
+  return `
+    <div class="scm-card">
+      <div class="scm-bar">
+        <div class="scm-head"><h3>Member ledger</h3><small class="scm-hide-m">What each member paid for the society, what's settled, and what's left</small><small class="scm-m-only">Owed, settled and left per member</small></div>
+        <button type="button" class="scm-btn primary scm-hide-m" onclick="showSocietyExpenseModal(null, { entry_type: 'balance_add', force_entry_type: 'balance_add' })">+ Balance entry</button>
+      </div>
+      <div class="scm-pad">
+        <div class="scm-k3">
+          <div class="scm-kt neutral"><small>OWED TO MEMBERS</small><b>${escHtml(fmtCur(owed))}</b></div>
+          <div class="scm-kt good"><small>SETTLED</small><b>${escHtml(fmtCur(settled))}</b></div>
+          <div class="scm-kt ${left > 0 ? 'bad' : 'neutral'}"><small>STILL TO PAY</small><b>${escHtml(fmtCur(left))}</b></div>
+        </div>
+        <div class="scm-settled"><span class="scm-track"><i class="done" style="width:${pct.toFixed(1)}%"></i></span><span><b>${Math.round(pct)}%</b> settled</span></div>
+      </div>
+      <div class="scm-brow scm-th scm-hide-m"><span>MEMBER</span><span>UNIT</span><span>SETTLED OF OWED</span><span style="text-align:right">REMAINING</span><span style="text-align:center">EXP.</span><span></span></div>
+      ${rowHtml || '<div class="scm-empty"><span>No member has paid for the society yet.</span></div>'}
+      <div class="scm-foot scm-hide-m"><span>${rows.length} member${rows.length === 1 ? '' : 's'} · gross owed</span><b class="scm-mono">${escHtml(fmtCur(owed))} · settled ${escHtml(fmtCur(settled))} · left ${escHtml(fmtCur(left))}</b></div>
+      <div class="scm-adjbox">
+        <div class="scm-bar flat">
+          <div class="scm-head"><h4>Bank balance adjustments</h4><small>Top-ups and deductions that change the society balance</small></div>
+          <span class="scm-net">Net <b class="${adjNet < 0 ? 'scm-red' : 'scm-green'}">${escHtml(fmtCur(adjNet))}</b></span>
+          <button type="button" class="scm-btn ghost pri" onclick="showSocietyExpenseModal(null, { entry_type: 'balance_add' })">+ Adjust</button>
+        </div>
+        ${adjHtml || '<div class="scm-dashed">No bank balance adjustments yet.</div>'}
+      </div>
+    </div>
+    <button type="button" class="scm-fab" onclick="showSocietyExpenseModal(null, { entry_type: 'balance_add', force_entry_type: 'balance_add' })">+ Balance entry</button>`;
+}
+
+function renderSocietyReportSection(selected) {
+  const totals = selected.totals || {};
+  const all = Array.isArray(selected.month_summary) ? selected.month_summary : [];
+  const years = [...new Set(all.map(row => String(row.month_key || '').slice(0, 4)).filter(Boolean))];
+  const latestYear = years[years.length - 1] || '';
+  const ranges = [['all', 'All'], ...(latestYear ? [[`y${latestYear}`, latestYear]] : []), ['l12', 'Last 12'], ['l6', 'Last 6']];
+  const range = ranges.some(([key]) => key === _societyReportRange) ? _societyReportRange : 'all';
+  const rows = range === 'all' ? all
+    : range.startsWith('y') ? all.filter(row => String(row.month_key || '').startsWith(range.slice(1)))
+    : all.slice(-Number(range.slice(1)));
+  const memberCount = Number(totals.member_count || 0);
+  const sum = (key) => rows.reduce((acc, row) => acc + Number(row[key] || 0), 0);
+  const rc = sum('collected'); const re = sum('spent'); const rn = sum('balance'); const ra = sum('balance_adjustment');
+  const hasAdj = all.some(row => Number(row.balance_adjustment || 0) !== 0);
+  const selKey = rows.some(row => row.month_key === _societyReportSel) ? _societyReportSel
+    : (rows.some(row => row.month_key === _societyMonth) ? _societyMonth : (rows[rows.length - 1]?.month_key || ''));
+  const sel = rows.find(row => row.month_key === selKey) || null;
+  const mx = Math.max(1, ...rows.flatMap(row => [Number(row.collected || 0), Number(row.spent || 0)]));
+  const mxn = Math.max(1, ...rows.map(row => Math.abs(Number(row.balance || 0))));
+  const monthShort = (key) => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(String(key).slice(5, 7)) - 1] || '';
+  const many = rows.length > 8;
+  const bars = rows.map((row, i) => {
+    const c = Number(row.collected || 0); const e = Number(row.spent || 0); const n = Number(row.balance || 0);
+    const on = row.month_key === selKey;
+    const showYear = i === 0 || String(row.month_key).slice(5, 7) === '01';
+    return {
+      bar: `<button type="button" class="scm-bar-col${on ? ' on' : ''}" title="${escHtml(societyMonthLabel(row.month_key))}: collected ${escHtml(fmtCur(c))}, expenses ${escHtml(fmtCur(e))}" aria-label="${escHtml(societyMonthLabel(row.month_key))}" onclick="setSocietyReportSel('${escHtml(row.month_key)}')"><i class="in" style="height:${c ? Math.max(3, c * 100 / mx).toFixed(1) : 0}%"></i><i class="out" style="height:${e ? Math.max(3, e * 100 / mx).toFixed(1) : 0}%"></i></button>`,
+      net: `<span class="scm-net-col ${n >= 0 ? 'pos' : 'neg'}" title="Net ${escHtml(fmtCur(n))}"><i style="height:${n ? Math.max(2, Math.abs(n) / mxn * 14).toFixed(1) : 0}px"></i></span>`,
+      label: `<span class="scm-lab${on ? ' on' : ''}"><span><span class="${many ? 'scm-hide-m' : ''}">${monthShort(row.month_key)}</span>${many ? `<span class="scm-m-only">${monthShort(row.month_key).charAt(0)}</span>` : ''}</span><small>${showYear ? `'${String(row.month_key).slice(2, 4)}` : ''}</small></span>`,
+    };
+  });
+  const rowCls = hasAdj ? 'scm-rrow adj' : 'scm-rrow';
+  const tableRows = rows.slice().reverse().map(row => {
+    const n = Number(row.balance || 0);
+    const paid = Number(row.paid_count || 0);
+    const pw = memberCount ? Math.min(100, paid * 100 / memberCount) : 0;
+    return `
+      <button type="button" class="${rowCls} scm-row${row.month_key === selKey ? ' on' : ''}" onclick="setSocietyReportSel('${escHtml(row.month_key)}')">
+        <span class="scm-rm"><b>${escHtml(societyMonthLabel(row.month_key))}</b><small class="scm-m-only">${paid}/${memberCount} paid · <span class="scm-green">${escHtml(fmtCur(row.collected || 0))}</span> in · <span class="scm-red">${escHtml(fmtCur(row.spent || 0))}</span> out</small></span>
+        <span class="scm-hide-m scm-paid"><span class="scm-track"><i class="soft" style="width:${pw.toFixed(1)}%"></i></span><small>${paid}/${memberCount}</small></span>
+        <span class="scm-hide-m scm-mono scm-green scm-r">${escHtml(fmtCur(row.collected || 0))}</span>
+        <span class="scm-hide-m scm-mono scm-red scm-r">${escHtml(fmtCur(row.spent || 0))}</span>
+        <b class="scm-mono scm-r ${n < 0 ? 'scm-red' : 'scm-green'}">${escHtml(fmtCur(n))}</b>
+        ${hasAdj ? `<span class="scm-hide-m scm-mono scm-r">${escHtml(fmtCur(row.balance_adjustment || 0))}</span>` : ''}
+      </button>`;
+  }).join('');
+  const rangeLabel = rows.length ? `${societyMonthLabel(rows[0].month_key)} – ${societyMonthLabel(rows[rows.length - 1].month_key)} · ${rows.length} month${rows.length === 1 ? '' : 's'}` : 'No months yet';
+  const selNet = sel ? Number(sel.balance || 0) : 0;
+  return `
+    <div class="scm-card">
+      <div class="scm-bar">
+        <div class="scm-head"><h3>Collection vs expenses</h3><small>${escHtml(rangeLabel)}</small></div>
+        <div class="scm-seg-group" role="group" aria-label="Report range">${ranges.map(([key, label]) => `<button type="button" aria-pressed="${key === range}" onclick="setSocietyReportRange('${key}')">${escHtml(label)}</button>`).join('')}</div>
+        <button type="button" class="scm-btn ghost scm-hide-m" onclick="showSocietyCustomPdfModal()">Custom PDF</button>
+        <button type="button" class="scm-btn primary scm-hide-m" onclick="downloadSocietyReportPdf()">Report PDF</button>
+      </div>
+      <div class="scm-k4 scm-pad0">
+        <div class="scm-kt good"><small>TOTAL COLLECTED</small><b>${escHtml(fmtCur(rc))}</b></div>
+        <div class="scm-kt bad"><small>TOTAL EXPENSES</small><b>${escHtml(fmtCur(re))}</b></div>
+        <div class="scm-kt warn"><small>NET BALANCE</small><b class="${rn < 0 ? 'scm-red' : ''}">${escHtml(fmtCur(rn))}</b></div>
+        <div class="scm-kt neutral"><small>OWED TO MEMBERS</small><b>${escHtml(fmtCur(totals.member_owed_total || 0))}</b></div>
+      </div>
+      ${rows.length ? `
+      <div class="scm-chart">
+        <div class="scm-chart-top">
+          <span class="scm-legend"><span><i class="in"></i>Collected</span><span><i class="out"></i>Expenses</span></span>
+          ${sel ? `<span class="scm-tip"><b>${escHtml(societyMonthLabel(sel.month_key))}</b><span class="in">↑ ${escHtml(fmtCur(sel.collected || 0))}</span><span class="out">↓ ${escHtml(fmtCur(sel.spent || 0))}</span><span class="${selNet >= 0 ? 'pos' : 'neg'}">${selNet >= 0 ? '+' : ''}${escHtml(fmtCur(selNet))}</span></span>` : ''}
+        </div>
+        <div class="scm-bars">${bars.map(b => b.bar).join('')}</div>
+        <div class="scm-nets">${bars.map(b => b.net).join('')}</div>
+        <div class="scm-labs">${bars.map(b => b.label).join('')}</div>
+        <small class="scm-note">Small bars under the chart are each month's net (green surplus, red shortfall). Click a month for details.</small>
+      </div>
+      <div class="${rowCls} scm-th scm-hide-m"><span>MONTH</span><span>PAID MEMBERS</span><span class="scm-r">COLLECTED</span><span class="scm-r">EXPENSES</span><span class="scm-r">BALANCE</span>${hasAdj ? '<span class="scm-r">ADJUSTMENT</span>' : ''}</div>
+      ${tableRows}
+      <div class="${rowCls} scm-total"><b>${range === 'all' ? 'All time' : 'Total'}</b><span class="scm-hide-m">—</span><b class="scm-hide-m scm-mono scm-green scm-r">${escHtml(fmtCur(rc))}</b><b class="scm-hide-m scm-mono scm-red scm-r">${escHtml(fmtCur(re))}</b><b class="scm-mono scm-r ${rn < 0 ? 'scm-red' : 'scm-green'}">${escHtml(fmtCur(rn))}</b>${hasAdj ? `<b class="scm-hide-m scm-mono scm-r">${escHtml(fmtCur(ra))}</b>` : ''}</div>
+      ` : '<div class="scm-empty"><span>No monthly report data yet.</span></div>'}
+    </div>
+    <button type="button" class="scm-fab" onclick="downloadSocietyReportPdf()">Report PDF</button>`;
 }
 
 async function deleteSocietyExpense(expenseId) {

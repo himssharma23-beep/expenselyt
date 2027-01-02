@@ -964,12 +964,23 @@ async function reconcileLiveSplitLinksForOwner(ownerUserId, targetUserId = null)
     if (!(linkedUserId > 0)) continue;
     const { normalized, firstTokens } = buildLiveSplitNameCandidates(inviteRow);
     if (!normalized.length) continue;
+    // Link at most one row, and only when no active row is linked to this user yet:
+    // idx_live_split_friends_user_linked_unique_active allows one per owner.
     await query(
-      `UPDATE live_split_friends f
+      `UPDATE live_split_friends
        SET linked_user_id = $1, updated_at = NOW(), updated_by = $2
-       WHERE f.user_id = $2
+       WHERE id = (
+         SELECT f.id
+         FROM live_split_friends f
+         WHERE f.user_id = $2
          AND f.deleted_at IS NULL
          AND f.linked_user_id IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM live_split_friends linked
+           WHERE linked.user_id = $2
+             AND linked.linked_user_id = $1
+             AND linked.deleted_at IS NULL
+         )
          AND (
            regexp_replace(lower(trim(COALESCE(f.name, ''))), '[^a-z0-9 ]', ' ', 'g') = ANY($3::text[])
            OR split_part(regexp_replace(lower(trim(COALESCE(f.name, ''))), '[^a-z0-9 ]', ' ', 'g'), ' ', 1) = ANY($4::text[])
@@ -984,7 +995,12 @@ async function reconcileLiveSplitLinksForOwner(ownerUserId, targetUserId = null)
                  OR split_part(regexp_replace(lower(trim(COALESCE(s.friend_name, ''))), '[^a-z0-9 ]', ' ', 'g'), ' ', 1) = ANY($4::text[])
                )
            )
-         )`,
+         )
+         ORDER BY
+           CASE WHEN regexp_replace(lower(trim(COALESCE(f.name, ''))), '[^a-z0-9 ]', ' ', 'g') = ANY($3::text[]) THEN 0 ELSE 1 END,
+           f.id
+         LIMIT 1
+       )`,
       [linkedUserId, ownerId, normalized, firstTokens]
     );
   }

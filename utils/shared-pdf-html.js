@@ -1132,22 +1132,106 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
     ]);
     const rawStatus = String(target?.status || 'planned').trim();
     const statusLabel = rawStatus ? `${rawStatus.charAt(0).toUpperCase()}${rawStatus.slice(1)}` : 'Planned';
+    const money = (entry) => Number(entry?.amount || 0);
+    const collected = Number(target?.total_contribution ?? contributors.reduce((t, e) => t + money(e), 0));
+    const spent = Number(target?.total_expense ?? expenses.reduce((t, e) => t + money(e), 0));
+    const net = Number(target?.net_amount ?? (collected - spent));
+    const budget = Number(target?.estimated_budget || 0);
+    const conCount = Number(target?.contributor_count || contributors.length || 0);
+    const expCount = Number(target?.expense_count || expenses.length || 0);
+    const usedPct = budget > 0 ? Math.round(spent / budget * 100) : 0;
+    const overBy = spent - budget;
+    const pctOf = (v, max) => (max > 0 ? Math.max(0, Math.min(100, v / max * 100)) : 0).toFixed(1);
+    const bar = (v, max, tone) => `<div class="fn-bar"><i class="${tone}" style="width:${pctOf(v, max)}%"></i></div>`;
+    const listedIn = contributors.reduce((t, e) => t + money(e), 0);
+    const byAccount = Array.from(banks, ([name, { received }]) => ({ name: name || 'Unassigned', v: received / 100 })).filter((row) => row.v > 0).sort((x, y) => y.v - x.v);
+    const accMax = Math.max(0, ...byAccount.map((row) => row.v));
+    const memberRows = contributors.filter((e) => e?.contributor_type !== 'outside' && e?.member_id != null);
+    const outsideRows = contributors.filter((e) => !(e?.contributor_type !== 'outside' && e?.member_id != null));
+    const memberTotal = memberRows.reduce((t, e) => t + money(e), 0);
+    const outsideTotal = outsideRows.reduce((t, e) => t + money(e), 0);
+    const housesGave = new Set(memberRows.map((e) => e.member_id)).size;
+    const totalHouses = Number(detail?.totals?.member_count || (Array.isArray(detail?.members) ? detail.members.length : 0) || 0);
+    const top = [...contributors].sort((x, y) => money(y) - money(x)).slice(0, 6);
+    const big = [...expenses].sort((x, y) => money(y) - money(x)).slice(0, 6);
+    const dayMap = {};
+    contributors.forEach((e) => { const k = String(e?.contributed_on || '').slice(0, 10); if (k) dayMap[k] = (dayMap[k] || 0) + money(e); });
+    const dayKeys = Object.keys(dayMap).sort().slice(-16);
+    const dayMax = Math.max(0, ...dayKeys.map((k) => dayMap[k]));
+    const peakDay = dayKeys.reduce((best, k) => (dayMap[k] > (dayMap[best] || 0) ? k : best), dayKeys[0]);
+    const rankRows = (rows, max, tone, nameFn) => rows.map((e) => `<div class="fn-rank"><div class="fn-rank-top"><span>${escapeHtml(nameFn(e))}</span><b class="${tone}">${escapeHtml(fmtCur(money(e)))}</b></div>${bar(money(e), max, tone)}</div>`).join('') || '<div class="fn-none">None yet</div>';
+    const glance = (contributors.length || expenses.length) ? `
+        ${renderSectionBand('At a Glance', 'Where the money came from and went')}
+        <div class="fn-grid">
+          <div class="fn-panel"><div class="fn-ph">Collected by account<b class="good">${escapeHtml(fmtCur(listedIn))}</b></div>
+            ${byAccount.map((row) => `<div class="fn-rank"><div class="fn-rank-top"><span>${escapeHtml(row.name)} <em>${listedIn ? Math.round(row.v / listedIn * 100) : 0}%</em></span><b>${escapeHtml(fmtCur(row.v))}</b></div>${bar(row.v, accMax, 'good')}</div>`).join('') || '<div class="fn-none">No contributions yet</div>'}
+          </div>
+          <div class="fn-panel"><div class="fn-ph">Who gave</div>
+            <div class="fn-split"><i style="width:${pctOf(memberTotal, memberTotal + outsideTotal)}%"></i></div>
+            <div class="fn-who"><div class="m"><span>Members · ${memberRows.length}</span><b>${escapeHtml(fmtCur(memberTotal))}</b></div><div class="o"><span>Outside · ${outsideRows.length}</span><b>${escapeHtml(fmtCur(outsideTotal))}</b></div></div>
+            <div class="fn-note">${housesGave}${totalHouses ? ` of ${totalHouses}` : ''} houses gave${conCount > contributors.length ? ` · ${contributors.length} of ${conCount} entries listed` : ''}</div>
+          </div>
+          <div class="fn-panel fn-wide"><div class="fn-ph">Collection by day<span>${peakDay ? `peak ${escapeHtml(fmtDate(peakDay))} · ${escapeHtml(fmtCur(dayMap[peakDay]))}` : ''}</span></div>
+            ${dayKeys.length ? `<div class="fn-days">${dayKeys.map((k) => `<div class="fn-day"><em>${escapeHtml(compactMoney(dayMap[k]))}</em><i class="${k === peakDay ? 'peak' : ''}" style="height:${Math.max(3, dayMax ? dayMap[k] / dayMax * 56 : 3).toFixed(1)}px"></i><span>${Number(k.slice(8))}/${Number(k.slice(5, 7))}</span></div>`).join('')}</div>` : '<div class="fn-none">No dated contributions yet</div>'}
+          </div>
+          <div class="fn-panel"><div class="fn-ph">Top contributors</div>${rankRows(top, money(top[0]), 'good', (e) => [e?.member_name || e?.outside_name || '-', e?.contributor_type === 'outside' || e?.unit_label === 'Outside person' ? '' : e?.unit_label].filter(Boolean).join(' · '))}</div>
+          <div class="fn-panel"><div class="fn-ph">Biggest expenses</div>${rankRows(big, money(big[0]), 'bad', (e) => e?.title || 'Expense')}</div>
+        </div>
+        <div class="spacer"></div>` : '';
+    const fnStyles = `<style>
+      .fn-budget { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; margin: 0 0 4px; break-inside: avoid; }
+      .fn-budget-top { display: flex; justify-content: space-between; font-size: 8.5px; color: var(--muted); margin-bottom: 5px; }
+      .fn-budget-top b { color: var(--text); }
+      .fn-budget-top b.bad { color: var(--bad); }
+      .fn-bar { height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+      .fn-bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+      .fn-bar i.good { background: var(--good); } .fn-bar i.bad { background: var(--bad); } .fn-bar i.warn { background: #C27C0E; }
+      .fn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+      .fn-panel { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; break-inside: avoid; display: flex; flex-direction: column; gap: 5px; }
+      .fn-wide { grid-column: 1 / -1; }
+      .fn-ph { font-size: 9.5px; font-weight: 800; color: var(--text); display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+      .fn-ph span { font-size: 8px; font-weight: 600; color: var(--muted); }
+      .fn-ph b.good, .fn-rank b.good { color: var(--good); } .fn-rank b.bad { color: var(--bad); }
+      .fn-rank { display: flex; flex-direction: column; gap: 2px; }
+      .fn-rank-top { display: flex; justify-content: space-between; gap: 8px; font-size: 8.5px; }
+      .fn-rank-top span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .fn-rank-top em { font-style: normal; color: var(--muted); font-size: 7.5px; }
+      .fn-rank-top b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .fn-rank .fn-bar { height: 4px; }
+      .fn-split { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: #F0A33C; }
+      .fn-split i { background: var(--good); }
+      .fn-who { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+      .fn-who > div { border-radius: 7px; padding: 5px 7px; display: flex; flex-direction: column; }
+      .fn-who .m { background: var(--soft); } .fn-who .o { background: #FDF1D8; }
+      .fn-who span { font-size: 7.5px; font-weight: 700; color: var(--muted); } .fn-who b { font-size: 11px; color: var(--text); }
+      .fn-note, .fn-none { font-size: 8px; color: var(--muted); }
+      .fn-days { display: flex; align-items: flex-end; gap: 4px; height: 82px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+      .fn-day { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; min-width: 0; position: relative; }
+      .fn-day em { font-style: normal; font-size: 6.5px; color: var(--muted); }
+      .fn-day i { width: 100%; max-width: 22px; border-radius: 3px 3px 0 0; background: var(--good); opacity: .45; display: block; }
+      .fn-day i.peak { opacity: 1; }
+      .fn-day span { position: absolute; bottom: -12px; font-size: 6.5px; color: var(--muted); }
+    </style>`;
     return buildPdfShell({
       hero: renderHero({
         title: target?.function_name || 'Society Function',
-        location: detail?.society?.name || 'Society',
+        location: [detail?.society?.name || 'Society', detail?.society?.location].filter(Boolean).join(', '),
         metaRight: statusLabel,
         period: fmtDate(target?.function_date),
         cards: [
-          { label: 'Estimated Budget', value: fmtCur(target?.estimated_budget || 0), meta: 'planned', tone: 'blue' },
-          { label: 'Total Contribution', value: fmtCur(target?.total_contribution || 0), meta: `${contributors.length} contributor(s)`, tone: 'green' },
-          { label: 'Total Expense', value: fmtCur(target?.total_expense || 0), meta: `${expenses.length} expense(s)`, tone: 'red' },
-          { label: 'Net Amount', value: fmtCur(target?.net_amount || 0), meta: Number(target?.net_amount || 0) >= 0 ? 'surplus' : 'deficit', tone: Number(target?.net_amount || 0) >= 0 ? 'green' : 'red' },
+          { label: 'Collected', value: fmtCur(collected), meta: `${conCount} contributor${conCount === 1 ? '' : 's'}`, tone: 'green' },
+          { label: 'Spent', value: fmtCur(spent), meta: `${expCount} expense${expCount === 1 ? '' : 's'}`, tone: 'red' },
+          { label: 'Net', value: fmtCur(net), meta: net > 0 ? 'surplus' : net < 0 ? 'shortfall' : 'balanced', tone: net < 0 ? 'red' : 'green' },
+          { label: 'Avg gift', value: conCount ? fmtCur(collected / conCount) : '—', meta: 'per contributor', tone: 'neutral' },
+          { label: 'Budget', value: fmtCur(budget), meta: budget > 0 ? `${usedPct}% used` : 'not set', tone: usedPct > 100 ? 'red' : 'blue' },
         ],
       }),
       body: `
+        ${fnStyles}
+        ${budget > 0 ? `<div class="fn-budget"><div class="fn-budget-top"><span>Spent vs budget ${escapeHtml(fmtCur(budget))}</span><b class="${overBy > 0 ? 'bad' : ''}">${usedPct}% · ${escapeHtml(overBy > 0 ? `${fmtCur(overBy)} over budget` : `${fmtCur(-overBy)} left`)}</b></div>${bar(spent, budget, usedPct > 100 ? 'bad' : usedPct > 85 ? 'warn' : 'good')}</div>` : ''}
+        ${glance}
         ${bankRows.length ? `
-          ${renderSectionBand('Bank Summary', 'Function transactions only')}
+          ${renderSectionBand('Bank Summary', 'Received, paid and net per account')}
           <div class="table-card">
             ${renderTable(['Bank account', 'Received', 'Paid', 'Net amount'], bankRows, {
               numericColumns: [1, 2, 3],
@@ -1176,9 +1260,9 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
         <div class="spacer"></div>
         ${renderSectionBand('Contributors', `${contributors.length} item(s)`)}
         <div class="table-card">
-          ${renderTable(['Member', 'House No.', 'Phone', 'Contributed On', 'Amount', 'Received in', 'Notes'], contributors.map((entry) => [
-            entry?.member_name || '-',
-            entry?.unit_label || '-',
+          ${renderTable(['Contributor', 'House No.', 'Phone', 'Contributed On', 'Amount', 'Received in', 'Notes'], [...contributors].sort((x, y) => String(y?.contributed_on || '').localeCompare(String(x?.contributed_on || ''))).map((entry) => [
+            entry?.member_name || entry?.outside_name || '-',
+            entry?.contributor_type === 'outside' ? 'Outside' : (entry?.unit_label || '-'),
             entry?.phone_number || '-',
             fmtDate(entry?.contributed_on),
             fmtCur(entry?.amount || 0),
@@ -1194,7 +1278,7 @@ function buildSocietyPdfHtml(action, detail = {}, options = {}, prefs = {}) {
         <div class="spacer"></div>
         ${renderSectionBand('Expenses', `${expenses.length} item(s)`)}
         <div class="table-card">
-          ${renderTable(['Date', 'Title', 'Category', 'Notes', 'Amount', 'Paid from'], expenses.map((entry) => [
+          ${renderTable(['Date', 'Title', 'Category', 'Notes', 'Amount', 'Paid from'], [...expenses].sort((x, y) => String(y?.expense_date || '').localeCompare(String(x?.expense_date || ''))).map((entry) => [
             fmtDate(entry?.expense_date),
             entry?.title || '-',
             entry?.category || '-',
